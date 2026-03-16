@@ -36,7 +36,7 @@ public final class Main {
             LOG.info("Loaded config from: " + configPath.toAbsolutePath());
 
             if (config.webConfig().enabled()) {
-                WebServer web = new WebServer(config);
+                WebServer web = new WebServer(config, configPath);
                 web.start();
                 LOG.info("Web admin started on http://" + config.webConfig().bindAddress() + ":" + config.webConfig().port());
             } else {

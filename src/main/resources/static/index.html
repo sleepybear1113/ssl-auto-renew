@@ -6,15 +6,24 @@
     <title>SSL 自动续期监控</title>
     <style>
         body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: #0b1220; color: #e5e7eb; margin: 0; }
-        .container { max-width: 980px; margin: 0 auto; padding: 24px; }
+        .container { max-width: 1100px; margin: 0 auto; padding: 24px; }
         header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
         h1 { font-size: 20px; margin: 0; }
         .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(255,255,255,0.15); }
         .badge.ok { background: rgba(16,185,129,0.15); color: #a7f3d0; }
         .badge.warn { background: rgba(245,158,11,0.15); color: #fde68a; }
         .panel { margin-top: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 14px; }
-        pre { white-space: pre-wrap; word-break: break-word; margin: 0; max-height: 520px; overflow: auto; }
+        pre { white-space: pre-wrap; word-break: break-word; margin: 0; max-height: 360px; overflow: auto; }
         .muted { color: rgba(229,231,235,0.7); font-size: 12px; }
+        textarea { width: 100%; min-height: 260px; resize: vertical; background: rgba(15,23,42,0.8); color: #e5e7eb; border-radius: 8px; border: 1px solid rgba(148,163,184,0.5); padding: 8px 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; font-size: 12px; }
+        button { padding: 6px 14px; border-radius: 999px; border: none; cursor: pointer; font-size: 13px; }
+        button.primary { background: #4f46e5; color: white; }
+        button.primary:disabled { opacity: 0.6; cursor: default; }
+        .row { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr); gap: 16px; align-items: flex-start; }
+        .status-line { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .status-text { font-size: 11px; color: rgba(209,213,219,0.8); }
+        .status-text.error { color: #fecaca; }
+        .status-text.success { color: #bbf7d0; }
     </style>
 </head>
 <body>
@@ -24,9 +33,22 @@
         <div id="health" class="badge warn">连接中...</div>
     </header>
 
-    <div class="panel">
-        <div class="muted">实时运行日志（每 3 秒刷新，最后 100 行）</div>
-        <pre id="log-content">加载中...</pre>
+    <div class="row">
+        <div class="panel">
+            <div class="muted">配置文件（config.properties）- 在线编辑并保存（重启后生效）</div>
+            <div style="margin: 8px 0;">
+                <textarea id="config-text" spellcheck="false">加载中...</textarea>
+            </div>
+            <div class="status-line">
+                <button id="config-save" class="primary" onclick="saveConfig()">保存配置</button>
+                <div id="config-status" class="status-text"></div>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="muted">实时运行日志（每 3 秒刷新，最后 100 行）</div>
+            <pre id="log-content">加载中...</pre>
+        </div>
     </div>
 </div>
 
@@ -54,10 +76,59 @@
         }
     }
 
+    async function loadConfig() {
+        const box = document.getElementById('config-text');
+        const status = document.getElementById('config-status');
+        status.innerText = '加载中...';
+        try {
+            const resp = await fetch('/api/config', {cache: 'no-store'});
+            if (!resp.ok) {
+                status.innerText = '加载失败：HTTP ' + resp.status;
+                status.className = 'status-text error';
+                return;
+            }
+            box.value = await resp.text();
+            status.innerText = '已从服务器加载配置，修改后点击“保存配置”，重启进程后生效。';
+            status.className = 'status-text';
+        } catch (e) {
+            status.innerText = '加载失败：' + e;
+            status.className = 'status-text error';
+        }
+    }
+
+    async function saveConfig() {
+        const btn = document.getElementById('config-save');
+        const status = document.getElementById('config-status');
+        const text = document.getElementById('config-text').value;
+        btn.disabled = true;
+        status.innerText = '保存中...';
+        status.className = 'status-text';
+        try {
+            const resp = await fetch('/api/config', {
+                method: 'POST',
+                headers: {'Content-Type': 'text/plain; charset=utf-8'},
+                body: text
+            });
+            if (!resp.ok) {
+                status.innerText = '保存失败：HTTP ' + resp.status + ' ' + await resp.text();
+                status.className = 'status-text error';
+            } else {
+                status.innerText = '保存成功（请重启进程让新配置生效）';
+                status.className = 'status-text success';
+            }
+        } catch (e) {
+            status.innerText = '保存异常：' + e;
+            status.className = 'status-text error';
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
     setInterval(updateLogs, 3000);
     setInterval(updateHealth, 5000);
     updateLogs();
     updateHealth();
+    loadConfig();
 </script>
 </body>
 </html>

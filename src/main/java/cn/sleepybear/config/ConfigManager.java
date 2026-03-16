@@ -141,7 +141,7 @@ public final class ConfigManager {
             return List.of();
         }
         // Accept both ';' and ':' separators to be cross-platform friendly.
-        return Arrays.stream(raw.split("[;:]"))
+        return Arrays.stream(raw.split("[;]"))
                 .map(String::trim)
                 .filter(s -> !s.isBlank())
                 .map(s -> Path.of(s).toAbsolutePath().normalize())

@@ -53,7 +53,7 @@ public final class CertScanner {
                 LOG.warning("Scan path not readable: " + root);
                 continue;
             }
-            Files.walkFileTree(root, new SimpleFileVisitor<Path>() {
+            Files.walkFileTree(root, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
                     String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
@@ -68,14 +68,23 @@ public final class CertScanner {
         }
 
         Map<String, Path> keysByBase = new HashMap<>();
+        Map<String, Path> keysByNormalized = new HashMap<>();
         for (Path k : keyFiles) {
-            keysByBase.put(baseName(k), k);
+            String base = baseName(k);
+            keysByBase.put(base, k);
+            String norm = normalizeBase(base);
+            // Prefer first seen; if多个 key 归一到一个 norm，后续在匹配阶段会检测并告警
+            keysByNormalized.putIfAbsent(norm, k);
         }
 
         Set<CertLocalInfo> out = new HashSet<>();
         for (Path certPath : certFiles) {
             String base = baseName(certPath);
             Path keyPath = keysByBase.get(base);
+            if (keyPath == null) {
+                String norm = normalizeBase(base);
+                keyPath = keysByNormalized.get(norm);
+            }
             if (keyPath == null) {
                 LOG.warning("No matching .key for cert: " + certPath);
                 continue;
@@ -113,6 +122,27 @@ public final class CertScanner {
         String name = p.getFileName().toString();
         int dot = name.lastIndexOf('.');
         return dot > 0 ? name.substring(0, dot) : name;
+    }
+
+    /**
+     * Normalize file base name for pairing.
+     * <p>
+     * Examples:
+     * - a.b.com_bundle -> a.b.com
+     * - a.b.com-nginx  -> a.b.com
+     * - a.b.com        -> a.b.com
+     */
+    private static String normalizeBase(String base) {
+        if (base == null || base.isEmpty()) return base;
+        int cut = base.length();
+        int idxUnderscore = base.indexOf('_');
+        int idxDash = base.indexOf('-');
+        if (idxUnderscore >= 0 && idxUnderscore < cut) cut = idxUnderscore;
+        if (idxDash >= 0 && idxDash < cut) cut = idxDash;
+        if (cut <= 0 || cut == base.length()) {
+            return base;
+        }
+        return base.substring(0, cut);
     }
 
     private static X509Certificate readX509(Path certPath) throws IOException, CertificateException {

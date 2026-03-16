@@ -34,12 +34,14 @@ public final class WebServer {
     private static final Logger LOG = Logger.getLogger(WebServer.class.getName());
 
     private final AppConfig config;
+    private final java.nio.file.Path configPath;
     private HttpServer server;
 
     private final Map<String, AuthState> authStates = new ConcurrentHashMap<>();
 
-    public WebServer(AppConfig config) {
+    public WebServer(AppConfig config, java.nio.file.Path configPath) {
         this.config = Objects.requireNonNull(config, "config");
+        this.configPath = Objects.requireNonNull(configPath, "configPath");
     }
 
     public synchronized void start() throws IOException {
@@ -52,6 +54,7 @@ public final class WebServer {
         s.createContext("/", new RootHandler());
         s.createContext("/api/logs", new ApiLogsHandler());
         s.createContext("/api/health", new ApiHealthHandler());
+        s.createContext("/api/config", new ApiConfigHandler());
 
         s.start();
         this.server = s;
@@ -188,6 +191,48 @@ public final class WebServer {
         protected void doHandle(HttpExchange exchange) throws Exception {
             String body = "ok " + Instant.now();
             sendText(exchange, 200, body);
+        }
+    }
+
+    private final class ApiConfigHandler extends BaseHandler {
+        @Override
+        protected void doHandle(HttpExchange exchange) throws Exception {
+            String method = exchange.getRequestMethod();
+            if ("GET".equalsIgnoreCase(method)) {
+                handleGet(exchange);
+            } else if ("POST".equalsIgnoreCase(method)) {
+                handlePost(exchange);
+            } else {
+                sendText(exchange, 405, "Method Not Allowed");
+            }
+        }
+
+        private void handleGet(HttpExchange exchange) throws IOException {
+            byte[] data = java.nio.file.Files.readAllBytes(configPath);
+            exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+            exchange.sendResponseHeaders(200, data.length);
+            try (OutputStream os = exchange.getResponseBody()) {
+                os.write(data);
+            }
+        }
+
+        private void handlePost(HttpExchange exchange) throws IOException {
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            String text = new String(body, StandardCharsets.UTF_8);
+            if (text.isBlank()) {
+                sendText(exchange, 400, "Empty body");
+                return;
+            }
+            // Simple safety: create a backup before overwrite.
+            java.nio.file.Path backup = configPath.resolveSibling(configPath.getFileName().toString() + ".bak");
+            try {
+                if (java.nio.file.Files.exists(configPath)) {
+                    java.nio.file.Files.copy(configPath, backup, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                }
+            } catch (Exception ignored) {
+            }
+            java.nio.file.Files.writeString(configPath, text, StandardCharsets.UTF_8);
+            sendText(exchange, 200, "OK (restart service to apply new config)");
         }
     }
 

@@ -11,6 +11,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
+import java.util.logging.ConsoleHandler;
 import java.util.logging.FileHandler;
 import java.util.logging.Formatter;
 import java.util.logging.Handler;
@@ -56,6 +57,11 @@ public final class LogManager {
         fh.setFormatter(new CompactFormatter());
 
         ROOT.addHandler(fh);
+        // Also log to console so that running in terminal still shows output.
+        ConsoleHandler ch = new ConsoleHandler();
+        ch.setLevel(Level.INFO);
+        ch.setFormatter(new CompactFormatter());
+        ROOT.addHandler(ch);
         ROOT.setLevel(Level.INFO);
     }
 
