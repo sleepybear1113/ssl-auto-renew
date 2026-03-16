@@ -1,0 +1,115 @@
+# =========================
+# Build outputs
+# =========================
+target/
+out/
+release/
+debug/
+
+# Java compiled / packaged artifacts
+*.class
+*.jar
+*.war
+*.ear
+*.jmod
+
+# =========================
+# IntelliJ IDEA
+# =========================
+.idea/
+*.iml
+
+# =========================
+# Maven wrapper (keep wrapper files if present)
+# =========================
+!.mvn/
+!.mvn/wrapper/
+!.mvn/wrapper/maven-wrapper.properties
+!.mvn/wrapper/maven-wrapper.jar
+!mvnw
+!mvnw.cmd
+
+# =========================
+# Logs / runtime data
+# =========================
+logs/
+backup/
+tmp/
+temp/
+*.log
+*.tmp
+*.pid
+*.lock
+
+# =========================
+# Local configuration / secrets
+# =========================
+config.properties
+.env
+.env.*
+*.local
+
+# =========================
+# Certificates / keys generated locally
+# Ignore only common runtime/export locations by directory or suffix
+# Keep source-controlled examples elsewhere if needed
+# =========================
+*.p12
+*.pfx
+*.jks
+*.keystore
+
+# Optional: if you often place downloaded cert bundles in project root
+*.zip
+
+# =========================
+# OS generated files
+# =========================
+Thumbs.db
+Desktop.ini
+
+# =========================
+# Crash dumps / JVM diagnostics
+# =========================
+hs_err_pid*
+replay_pid*
+*.hprof
+
+# =========================
+# Editor / tooling temporary files
+# =========================
+*.swp
+*.swo
+*~
+
+.kotlin
+
+### IntelliJ IDEA ###
+.idea/modules.xml
+.idea/jarRepositories.xml
+.idea/compiler.xml
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+
+### Mac OS ###
+.DS_Store

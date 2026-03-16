@@ -1,0 +1,73 @@
+package cn.sleepybear.tencent;
+
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Tencent Cloud SSL (ssl.tencentcloudapi.com) API wrapper on top of {@link TencentTc3Client}.
+ * <p>
+ * API version: 2019-12-05
+ */
+public final class SslService {
+    public static final String SERVICE = "ssl";
+    public static final String HOST = "ssl.tencentcloudapi.com";
+    public static final String VERSION = "2019-12-05";
+
+    private final TencentTc3Client client;
+
+    public SslService(TencentTc3Client client) {
+        this.client = Objects.requireNonNull(client, "client");
+    }
+
+    public Map<String, Object> describeCertificates(String searchKey, List<Integer> statusList, int offset, int limit)
+            throws IOException, InterruptedException {
+        Map<String, Object> payload = new HashMap<>();
+        if (searchKey != null && !searchKey.isBlank()) payload.put("SearchKey", searchKey);
+        if (statusList != null && !statusList.isEmpty()) payload.put("CertificateStatus", statusList);
+        if (offset > 0) payload.put("Offset", offset);
+        if (limit > 0) payload.put("Limit", Math.min(limit, 1000));
+        return client.requestJson(SERVICE, HOST, "DescribeCertificates", VERSION, payload);
+    }
+
+    public Map<String, Object> describeCertificate(String certificateId) throws IOException, InterruptedException {
+        return client.requestJson(SERVICE, HOST, "DescribeCertificate", VERSION, TencentTc3Client.obj(
+                "CertificateId", certificateId
+        ));
+    }
+
+    public Map<String, Object> applyCertificate(String domainName, String dvAuthMethod, String oldCertificateId)
+            throws IOException, InterruptedException {
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("DomainName", domainName);
+        payload.put("DvAuthMethod", dvAuthMethod);
+        // Free DV: type 83. Keep explicit but still override-able later if needed.
+        payload.put("PackageType", "83");
+        payload.put("ValidityPeriod", "3");
+        if (oldCertificateId != null && !oldCertificateId.isBlank()) {
+            payload.put("OldCertificateId", oldCertificateId);
+        }
+        return client.requestJson(SERVICE, HOST, "ApplyCertificate", VERSION, payload);
+    }
+
+    public Map<String, Object> completeCertificate(String certificateId) throws IOException, InterruptedException {
+        return client.requestJson(SERVICE, HOST, "CompleteCertificate", VERSION, TencentTc3Client.obj(
+                "CertificateId", certificateId
+        ));
+    }
+
+    public Map<String, Object> checkDomainVerification(String certificateId) throws IOException, InterruptedException {
+        return client.requestJson(SERVICE, HOST, "CheckCertificateDomainVerification", VERSION, TencentTc3Client.obj(
+                "CertificateId", certificateId
+        ));
+    }
+
+    public Map<String, Object> downloadCertificate(String certificateId) throws IOException, InterruptedException {
+        return client.requestJson(SERVICE, HOST, "DownloadCertificate", VERSION, TencentTc3Client.obj(
+                "CertificateId", certificateId
+        ));
+    }
+}
+

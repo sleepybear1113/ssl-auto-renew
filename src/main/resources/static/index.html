@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>SSL 自动续期监控</title>
+    <style>
+        body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; background: #0b1220; color: #e5e7eb; margin: 0; }
+        .container { max-width: 980px; margin: 0 auto; padding: 24px; }
+        header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+        h1 { font-size: 20px; margin: 0; }
+        .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid rgba(255,255,255,0.15); }
+        .badge.ok { background: rgba(16,185,129,0.15); color: #a7f3d0; }
+        .badge.warn { background: rgba(245,158,11,0.15); color: #fde68a; }
+        .panel { margin-top: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 14px; }
+        pre { white-space: pre-wrap; word-break: break-word; margin: 0; max-height: 520px; overflow: auto; }
+        .muted { color: rgba(229,231,235,0.7); font-size: 12px; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <h1>SSL 自动续期监控</h1>
+        <div id="health" class="badge warn">连接中...</div>
+    </header>
+
+    <div class="panel">
+        <div class="muted">实时运行日志（每 3 秒刷新，最后 100 行）</div>
+        <pre id="log-content">加载中...</pre>
+    </div>
+</div>
+
+<script>
+    async function updateLogs() {
+        const resp = await fetch('/api/logs', {cache: 'no-store'});
+        if (resp.status === 401) {
+            document.getElementById('log-content').innerText = '需要 Basic Auth 登录后才能查看日志。';
+            return;
+        }
+        document.getElementById('log-content').innerText = await resp.text();
+        const box = document.getElementById('log-content');
+        box.scrollTop = box.scrollHeight;
+    }
+
+    async function updateHealth() {
+        const resp = await fetch('/api/health', {cache: 'no-store'});
+        const el = document.getElementById('health');
+        if (resp.ok) {
+            el.className = 'badge ok';
+            el.innerText = '运行中';
+        } else {
+            el.className = 'badge warn';
+            el.innerText = '异常';
+        }
+    }
+
+    setInterval(updateLogs, 3000);
+    setInterval(updateHealth, 5000);
+    updateLogs();
+    updateHealth();
+</script>
+</body>
+</html>
+
