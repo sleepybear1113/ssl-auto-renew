@@ -15,6 +15,9 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -23,12 +26,12 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Embedded admin web server.
+ * 嵌入式管理 Web 服务器。
  * <p>
- * Security layers:
- * - Optional IP allowlist (CIDR)
- * - Basic Auth for /api/*
- * - Brute-force ban by IP (max failures -> ban duration)
+ * 安全层：
+ * - 可选的 IP 白名单 (CIDR)
+ * - /api/* 接口的 Basic 认证
+ * - 基于 IP 的防暴力破解锁定（累计失败 -> 锁定时长）
  */
 public final class WebServer {
     private static final Logger LOG = Logger.getLogger(WebServer.class.getName());
@@ -40,10 +43,13 @@ public final class WebServer {
     private final Map<String, AuthState> authStates = new ConcurrentHashMap<>();
 
     public WebServer(AppConfig config, java.nio.file.Path configPath) {
-        this.config = Objects.requireNonNull(config, "config");
-        this.configPath = Objects.requireNonNull(configPath, "configPath");
+        this.config = Objects.requireNonNull(config, "config 不能为空");
+        this.configPath = Objects.requireNonNull(configPath, "configPath 不能为空");
     }
 
+    /**
+     * 启动 Web 服务器。
+     */
     public synchronized void start() throws IOException {
         if (server != null) return;
 
@@ -58,23 +64,29 @@ public final class WebServer {
 
         s.start();
         this.server = s;
+        LOG.info("Web 服务器已在 " + addr + " 启动");
     }
 
+    /**
+     * 停止 Web 服务器。
+     */
     public synchronized void stop(int delaySeconds) {
         HttpServer s = server;
         server = null;
         if (s != null) {
+            LOG.info("正在停止 Web 服务器...");
             s.stop(delaySeconds);
         }
     }
 
     private abstract class BaseHandler implements HttpHandler {
         @Override
-        public final void handle(HttpExchange exchange) throws IOException {
+        public final void handle(HttpExchange exchange) {
             try {
                 InetAddress remote = exchange.getRemoteAddress().getAddress();
                 if (!config.webConfig().isIpAllowed(remote)) {
-                    sendText(exchange, 403, "Forbidden: IP not in allowlist");
+                    LOG.warning("拒绝非法 IP 访问: " + remote);
+                    sendText(exchange, 403, "禁止访问: IP 不在白名单中");
                     return;
                 }
 
@@ -84,8 +96,8 @@ public final class WebServer {
 
                 doHandle(exchange);
             } catch (Exception e) {
-                LOG.log(Level.SEVERE, "Web handler error", e);
-                safeSend(exchange, 500, "Internal Server Error");
+                LOG.log(Level.SEVERE, "Web 请求处理出错", e);
+                safeSend(exchange, 500, "内部服务器错误");
             } finally {
                 exchange.close();
             }
@@ -105,7 +117,7 @@ public final class WebServer {
         long now = System.currentTimeMillis();
 
         if (state.banUntilEpochMs > now) {
-            sendText(exchange, 429, "Too Many Requests: temporarily banned");
+            sendText(exchange, 429, "请求过多: 该 IP 暂时被锁定");
             return false;
         }
 
@@ -120,6 +132,7 @@ public final class WebServer {
             byte[] bytes = Base64.getDecoder().decode(auth.substring("Basic ".length()));
             decoded = new String(bytes, StandardCharsets.UTF_8);
         } catch (IllegalArgumentException iae) {
+            LOG.warning("收到非法的 Basic Auth 编码: " + ip);
             onAuthFailure(exchange, state);
             return false;
         }
@@ -132,11 +145,12 @@ public final class WebServer {
                 && Objects.equals(pass, config.webConfig().adminPassword());
 
         if (!ok) {
+            LOG.warning("登录失败: IP=" + ip + ", 用户名=" + user);
             onAuthFailure(exchange, state);
             return false;
         }
 
-        // Success -> reset.
+        // 验证成功 -> 重置失败计数。
         state.failures = 0;
         state.lastFailureEpochMs = 0;
         return true;
@@ -151,6 +165,7 @@ public final class WebServer {
             long banMs = (long) config.webConfig().banMinutes() * 60_000L;
             state.banUntilEpochMs = now + banMs;
             state.failures = 0;
+            LOG.warning("IP 已被锁定: " + (config.webConfig().banMinutes()) + " 分钟");
         }
         requestBasicAuth(exchange);
     }
@@ -158,7 +173,7 @@ public final class WebServer {
     private void requestBasicAuth(HttpExchange exchange) throws IOException {
         Headers h = exchange.getResponseHeaders();
         h.set("WWW-Authenticate", "Basic realm=\"ssl-auto-renew\"");
-        sendText(exchange, 401, "Unauthorized");
+        sendText(exchange, 401, "未授权访问");
     }
 
     private final class RootHandler extends BaseHandler {
@@ -170,11 +185,16 @@ public final class WebServer {
         @Override
         protected void doHandle(HttpExchange exchange) throws Exception {
             String path = exchange.getRequestURI().getPath();
-            if (path == null || "/".equals(path) || "/index.html".equals(path)) {
-                sendResource(exchange, 200, "text/html; charset=utf-8", "static/index.html");
-                return;
-            }
-            sendText(exchange, 404, "Not Found");
+            if (path == null || "/".equals(path)) path = "/index.html";
+            if (path.startsWith("/")) path = path.substring(1);
+
+            String contentType;
+            if (path.endsWith(".html")) contentType = "text/html; charset=UTF-8";
+            else if (path.endsWith(".js")) contentType = "application/javascript; charset=UTF-8";
+            else if (path.endsWith(".css")) contentType = "text/css; charset=UTF-8";
+            else contentType = "application/octet-stream";
+
+            sendResource(exchange, 200, contentType, "static/" + path);
         }
     }
 
@@ -203,27 +223,60 @@ public final class WebServer {
             } else if ("POST".equalsIgnoreCase(method)) {
                 handlePost(exchange);
             } else {
-                sendText(exchange, 405, "Method Not Allowed");
+                sendText(exchange, 405, "不支持的请求方法");
             }
         }
 
         private void handleGet(HttpExchange exchange) throws IOException {
-            byte[] data = java.nio.file.Files.readAllBytes(configPath);
-            exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
-            exchange.sendResponseHeaders(200, data.length);
-            try (OutputStream os = exchange.getResponseBody()) {
-                os.write(data);
+            List<String> lines = java.nio.file.Files.readAllLines(configPath, StandardCharsets.UTF_8);
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (String line : lines) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                String trimmed = line.trim();
+                if (trimmed.startsWith("#")) {
+                    item.put("type", "comment");
+                    item.put("value", line);
+                } else if (line.contains("=")) {
+                    int idx = line.indexOf('=');
+                    item.put("type", "kv");
+                    item.put("key", line.substring(0, idx).trim());
+                    item.put("value", line.substring(idx + 1).trim());
+                } else if (trimmed.isEmpty()) {
+                    item.put("type", "empty");
+                    item.put("value", "");
+                } else {
+                    item.put("type", "other");
+                    item.put("value", line);
+                }
+                items.add(item);
             }
+            sendJson(exchange, 200, items);
         }
 
         private void handlePost(HttpExchange exchange) throws IOException {
-            byte[] body = exchange.getRequestBody().readAllBytes();
-            String text = new String(body, StandardCharsets.UTF_8);
-            if (text.isBlank()) {
-                sendText(exchange, 400, "Empty body");
+            byte[] bodyBytes = exchange.getRequestBody().readAllBytes();
+            String jsonStr = new String(bodyBytes, StandardCharsets.UTF_8);
+            Object parsed = cn.sleepybear.util.json.Json.parse(jsonStr);
+            if (!(parsed instanceof List<?> list)) {
+                sendText(exchange, 400, "预期的 JSON 格式应为对象数组");
                 return;
             }
-            // Simple safety: create a backup before overwrite.
+
+            StringBuilder sb = new StringBuilder();
+            for (Object obj : list) {
+                if (!(obj instanceof Map<?, ?> item)) continue;
+                String type = String.valueOf(item.get("type"));
+                if ("kv".equals(type)) {
+                    sb.append(Objects.toString(item.get("key"), "")).append("=").append(Objects.toString(item.get("value"), "")).append("\n");
+                } else if ("comment".equals(type) || "other".equals(type)) {
+                    sb.append(Objects.toString(item.get("value"), "")).append("\n");
+                } else if ("empty".equals(type)) {
+                    sb.append("\n");
+                }
+            }
+
+            String text = sb.toString();
+            // 在覆盖前先创建一个备份。
             java.nio.file.Path backup = configPath.resolveSibling(configPath.getFileName().toString() + ".bak");
             try {
                 if (java.nio.file.Files.exists(configPath)) {
@@ -232,7 +285,18 @@ public final class WebServer {
             } catch (Exception ignored) {
             }
             java.nio.file.Files.writeString(configPath, text, StandardCharsets.UTF_8);
-            sendText(exchange, 200, "OK (restart service to apply new config)");
+            LOG.info("配置文件已更新，备份已保存至: " + backup);
+            sendText(exchange, 200, "保存成功 (请重启服务以使新配置生效)");
+        }
+    }
+
+    private void sendJson(HttpExchange exchange, int code, Object obj) throws IOException {
+        String json = cn.sleepybear.util.json.Json.stringify(obj);
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        exchange.getResponseHeaders().set("Content-Type", "application/json; charset=UTF-8");
+        exchange.sendResponseHeaders(code, bytes.length);
+        try (OutputStream os = exchange.getResponseBody()) {
+            os.write(bytes);
         }
     }
 
@@ -260,7 +324,7 @@ public final class WebServer {
 
     private void sendText(HttpExchange exchange, int code, String text) throws IOException {
         byte[] bytes = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+        exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=UTF-8");
         exchange.sendResponseHeaders(code, bytes.length);
         try (OutputStream os = exchange.getResponseBody()) {
             os.write(bytes);

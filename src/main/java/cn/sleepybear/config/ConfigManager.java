@@ -2,9 +2,8 @@ package cn.sleepybear.config;
 
 import cn.sleepybear.util.net.CidrBlock;
 
-import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -15,29 +14,31 @@ import java.util.Properties;
 import java.util.stream.Collectors;
 
 /**
- * Loads {@code .properties} file and produces strongly typed config models.
- * <p>
- * Design goals:
- * - Accept reasonable defaults for teaching/demo usage
- * - Fail fast for dangerous misconfiguration (e.g. missing secrets for enabled accounts)
- * - Keep provider-specific config grouped per provider
+ * 配置管理器，负责加载 {@code .properties} 配置文件并生成强类型的配置模型。
  */
 public final class ConfigManager {
     private ConfigManager() {
     }
 
+    /**
+     * 加载配置文件。
+     *
+     * @param propertiesPath 配置文件路径
+     * @return 应用程序配置对象
+     * @throws IOException 如果读取文件失败
+     */
     public static AppConfig load(Path propertiesPath) throws IOException {
-        Objects.requireNonNull(propertiesPath, "propertiesPath");
+        Objects.requireNonNull(propertiesPath, "propertiesPath 不能为空");
         if (!Files.exists(propertiesPath)) {
-            throw new IllegalArgumentException("Config file not found: " + propertiesPath.toAbsolutePath());
+            throw new IllegalArgumentException("找不到配置文件: " + propertiesPath.toAbsolutePath());
         }
         if (!Files.isRegularFile(propertiesPath) || !Files.isReadable(propertiesPath)) {
-            throw new IllegalArgumentException("Config file not readable: " + propertiesPath.toAbsolutePath());
+            throw new IllegalArgumentException("配置文件不可读: " + propertiesPath.toAbsolutePath());
         }
 
         Properties p = new Properties();
-        try (InputStream in = new BufferedInputStream(Files.newInputStream(propertiesPath))) {
-            p.load(in);
+        try (java.io.Reader reader = Files.newBufferedReader(propertiesPath, StandardCharsets.UTF_8)) {
+            p.load(reader);
         }
 
         long intervalSeconds = getLong(p, "app.scan.intervalSeconds", 3600L, 10L, 31_536_000L);
@@ -67,7 +68,6 @@ public final class ConfigManager {
         String bind = getString(p, "web.bind", "0.0.0.0").trim();
         int port = (int) getLong(p, "web.port", 8080, 1, 65535);
 
-        // Teach.md suggests defaulting credentials if absent. Keep that default, but web UI will warn.
         String user = getString(p, "web.admin.user", "admin");
         String pass = getString(p, "web.admin.password", "ssl123456");
 
@@ -96,7 +96,7 @@ public final class ConfigManager {
 
             List<Path> scanPaths = parsePathList(getString(p, prefix + "scan.paths", ""));
             if (scanPaths.isEmpty()) {
-                throw new IllegalArgumentException(prefix + "scan.paths is empty");
+                throw new IllegalArgumentException(prefix + "scan.paths 不能为空");
             }
 
             List<String> reloadCommands = parseReloadCommands(getString(p, prefix + "reload.commands", ""));
@@ -115,7 +115,7 @@ public final class ConfigManager {
                 int apiMaxRetries = (int) getLong(p, prefix + "tencent.api.maxRetries", 3, 0, 10);
 
                 if (secretId.isBlank() || secretKey.isBlank()) {
-                    throw new IllegalArgumentException("Tencent credentials missing for account: " + name);
+                    throw new IllegalArgumentException("账号 [" + name + "] 缺少腾讯云 API 凭据 (SecretId/SecretKey)");
                 }
                 tencent = new AccountConfig.TencentConfig(
                         secretId,
@@ -140,7 +140,7 @@ public final class ConfigManager {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
-        // Accept both ';' and ':' separators to be cross-platform friendly.
+        // 同时支持分号和冒号作为路径分隔符，提高跨平台兼容性。
         return Arrays.stream(raw.split("[;]"))
                 .map(String::trim)
                 .filter(s -> !s.isBlank())
@@ -151,7 +151,7 @@ public final class ConfigManager {
 
     private static List<String> parseReloadCommands(String raw) {
         if (raw == null || raw.isBlank()) return List.of();
-        // Teach.md uses examples like "cmd1 || cmd2". Keep it.
+        // 使用 "||" 分隔多个重载命令。
         return Arrays.stream(raw.split("\\|\\|"))
                 .map(String::trim)
                 .filter(s -> !s.isBlank())
@@ -168,8 +168,8 @@ public final class ConfigManager {
     }
 
     private static String getString(Properties p, String key, String def) {
-        Objects.requireNonNull(p, "p");
-        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(p, "p 不能为空");
+        Objects.requireNonNull(key, "key 不能为空");
         String v = p.getProperty(key);
         if (v == null) return def;
         return v;
@@ -183,7 +183,7 @@ public final class ConfigManager {
         if ("false".equals(v) || "0".equals(v) || "no".equals(v) || "n".equals(v) || "off".equals(v)) {
             return false;
         }
-        throw new IllegalArgumentException("Invalid boolean for " + key + ": " + v);
+        throw new IllegalArgumentException("配置项 [" + key + "] 的布尔值格式错误: " + v);
     }
 
     private static long getLong(Properties p, String key, long def, long min, long max) {
@@ -191,11 +191,11 @@ public final class ConfigManager {
         try {
             long x = Long.parseLong(v);
             if (x < min || x > max) {
-                throw new IllegalArgumentException("Out of range for " + key + ": " + x + " (expected " + min + ".." + max + ")");
+                throw new IllegalArgumentException("配置项 [" + key + "] 的数值超出范围: " + x + " (预期范围: " + min + ".." + max + ")");
             }
             return x;
         } catch (NumberFormatException nfe) {
-            throw new IllegalArgumentException("Invalid number for " + key + ": " + v, nfe);
+            throw new IllegalArgumentException("配置项 [" + key + "] 的数值格式错误: " + v, nfe);
         }
     }
 }

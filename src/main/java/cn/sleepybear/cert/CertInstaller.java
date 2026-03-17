@@ -11,12 +11,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Installs (replaces) certificates atomically with backup.
- * <p>
- * Sequence (teach.md):
- * 1) backup old files
- * 2) write temp file(s)
- * 3) atomic move to target
+ * 证书安装器，通过备份和原子操作安全地替换证书文件。
  */
 public final class CertInstaller {
     private static final Logger LOG = Logger.getLogger(CertInstaller.class.getName());
@@ -25,22 +20,35 @@ public final class CertInstaller {
     private final Path backupDir;
 
     public CertInstaller(Path backupDir) {
-        this.backupDir = Objects.requireNonNull(backupDir, "backupDir").toAbsolutePath().normalize();
+        this.backupDir = Objects.requireNonNull(backupDir, "backupDir 不能为空").toAbsolutePath().normalize();
     }
 
+    /**
+     * 安装证书和私钥。
+     *
+     * @param newCert    新证书文件路径
+     * @param newKey     新私钥文件路径
+     * @param targetCert 目标证书文件路径
+     * @param targetKey  目标私钥文件路径
+     * @throws IOException 如果安装过程中发生 I/O 错误
+     */
     public void install(Path newCert, Path newKey, Path targetCert, Path targetKey) throws IOException {
-        Objects.requireNonNull(newCert, "newCert");
-        Objects.requireNonNull(newKey, "newKey");
-        Objects.requireNonNull(targetCert, "targetCert");
-        Objects.requireNonNull(targetKey, "targetKey");
+        Objects.requireNonNull(newCert, "newCert 不能为空");
+        Objects.requireNonNull(newKey, "newKey 不能为空");
+        Objects.requireNonNull(targetCert, "targetCert 不能为空");
+        Objects.requireNonNull(targetKey, "targetKey 不能为空");
 
+        LOG.info("开始安装证书，备份目录: " + backupDir);
         Files.createDirectories(backupDir);
 
         backupIfExists(targetCert);
         backupIfExists(targetKey);
 
+        LOG.info("正在原子替换证书文件: " + targetCert);
         atomicReplace(newCert, targetCert);
+        LOG.info("正在原子替换私钥文件: " + targetKey);
         atomicReplace(newKey, targetKey);
+        LOG.info("文件替换完成。");
     }
 
     private void backupIfExists(Path target) {
@@ -50,9 +58,10 @@ public final class CertInstaller {
             }
             String stamp = TS.format(java.time.ZonedDateTime.ofInstant(Instant.now(), java.time.ZoneId.systemDefault()));
             Path dest = backupDir.resolve(target.getFileName().toString() + "." + stamp + ".bak");
+            LOG.info("正在备份旧文件: " + target + " -> " + dest);
             Files.copy(target, dest, StandardCopyOption.COPY_ATTRIBUTES);
         } catch (Exception e) {
-            LOG.log(Level.WARNING, "Backup failed (continue): " + target, e);
+            LOG.log(Level.WARNING, "备份失败 (将继续执行): " + target, e);
         }
     }
 
@@ -65,7 +74,7 @@ public final class CertInstaller {
         try {
             Files.move(tmp, absTarget, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (IOException atomicNotSupported) {
-            // Fallback: still replace, but may not be atomic on some FS.
+            // 回退：非原子移动。
             Files.move(tmp, absTarget, StandardCopyOption.REPLACE_EXISTING);
         }
     }

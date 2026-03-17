@@ -1,11 +1,11 @@
 package cn.sleepybear;
 
 /**
- * Backward-compatible entrypoint.
+ * 向后兼容的入口点。
  * <p>
- * This project was initially generated from Maven archetype and used {@code cn.sleepybear.App}.
- * The real entrypoint is now {@code cn.sleepybear.Main}. Keeping this class avoids breaking
- * existing scripts/IDEs that still reference {@code App}.
+ * 该项目最初由 Maven archetype 生成并使用 {@code cn.sleepybear.App}。
+ * 现在的实际入口点是 {@code cn.sleepybear.Main}。保留此类是为了避免破坏
+ * 仍在使用 {@code App} 的现有脚本或 IDE 配置。
  */
 public class App {
     public static void main(String[] args) {

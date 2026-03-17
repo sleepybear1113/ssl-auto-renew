@@ -3,15 +3,14 @@ package cn.sleepybear.cloud;
 import cn.sleepybear.config.AccountConfig;
 
 /**
- * Cloud client abstraction.
+ * 云服务商客户端抽象接口。
  * <p>
- * This is the upgrade route: each provider implements its own client, but the main workflow
- * depends only on this interface.
- * <p>
- * For now we only implement the foundation (request/signature) for Tencent Cloud. The certificate
- * business methods will be implemented progressively.
+ * 每个云服务商（腾讯云、阿里云等）应实现自己的客户端，主流程仅依赖此接口。
  */
 public interface CloudClient {
+    /**
+     * 获取此客户端关联的账号配置。
+     */
     AccountConfig account();
 }
 

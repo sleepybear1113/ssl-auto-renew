@@ -21,22 +21,17 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
- * Tencent Cloud TC3-HMAC-SHA256 generic client.
+ * 腾讯云 TC3-HMAC-SHA256 通用客户端。
  * <p>
- * This client is intentionally "generic": it does not hardcode a specific service (SSL/DNSPod/etc).
- * You call {@link #requestJson(String, String, String, String, Map)} with:
- * - service: e.g. "ssl", "dnspod"
- * - host: e.g. "ssl.tencentcloudapi.com"
- * - action: API Action
- * - version: API Version
- * - payload: request body object (will be serialized into JSON)
- * <p>
- * Upgrade route:
- * - Add typed wrappers (e.g. SslService, DnsPodService) on top of this generic client.
+ * 该客户端设计为通用的，不硬编码特定服务（如 SSL、DNSPod 等）。
+ * 调用者通过 {@link #requestJson(String, String, String, String, Map)} 指定服务名、域名、操作、版本和载荷。
  */
 public final class TencentTc3Client implements CloudClient {
+    private static final Logger LOG = Logger.getLogger(TencentTc3Client.class.getName());
     private static final DateTimeFormatter DATE_UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd").withZone(ZoneOffset.UTC);
 
     private final AccountConfig account;
@@ -45,12 +40,12 @@ public final class TencentTc3Client implements CloudClient {
     private final int maxRetries;
 
     public TencentTc3Client(AccountConfig account) {
-        this.account = Objects.requireNonNull(account, "account");
+        this.account = Objects.requireNonNull(account, "account 不能为空");
         this.http = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
                 .build();
         if (account.tencent() == null) {
-            throw new IllegalArgumentException("Tencent config missing for account: " + account.name());
+            throw new IllegalArgumentException("账号 [" + account.name() + "] 缺少腾讯云配置");
         }
         this.sleepMs = Math.max(0, account.tencent().apiSleepMs());
         this.maxRetries = Math.max(0, account.tencent().apiMaxRetries());
@@ -64,13 +59,15 @@ public final class TencentTc3Client implements CloudClient {
     @SuppressWarnings("unchecked")
     public Map<String, Object> requestJson(String service, String host, String action, String version, Map<String, Object> payload)
             throws IOException, InterruptedException {
-        Objects.requireNonNull(service, "service");
-        Objects.requireNonNull(host, "host");
-        Objects.requireNonNull(action, "action");
-        Objects.requireNonNull(version, "version");
+        Objects.requireNonNull(service, "service 不能为空");
+        Objects.requireNonNull(host, "host 不能为空");
+        Objects.requireNonNull(action, "action 不能为空");
+        Objects.requireNonNull(version, "version 不能为空");
 
         Map<String, Object> bodyObj = payload == null ? Map.of() : payload;
         String body = Json.stringify(bodyObj);
+
+        LOG.info("发送腾讯云 API 请求: Service=" + service + ", Action=" + action + ", Payload=" + body);
 
         long ts = Instant.now().getEpochSecond();
         String date = DATE_UTC.format(Instant.ofEpochSecond(ts));
@@ -110,7 +107,6 @@ public final class TencentTc3Client implements CloudClient {
                 .uri(URI.create("https://" + host))
                 .timeout(Duration.ofSeconds(30))
                 .header("Content-Type", "application/json; charset=utf-8")
-                .header("Host", host)
                 .header("X-TC-Action", action)
                 .header("X-TC-Version", version)
                 .header("X-TC-Region", region)
@@ -122,17 +118,21 @@ public final class TencentTc3Client implements CloudClient {
         IOException lastIo = null;
         InterruptedException lastInterrupted = null;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            if (attempt > 0) {
+                LOG.info("正在进行第 " + attempt + " 次重试 (API=" + action + ")...");
+            }
             if (sleepMs > 0) {
                 Thread.sleep(sleepMs);
             }
             try {
                 HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (resp.statusCode() / 100 != 2) {
-                    throw new IOException("Tencent API HTTP " + resp.statusCode() + ": " + resp.body());
+                    throw new IOException("腾讯云 API HTTP 错误 " + resp.statusCode() + ": " + resp.body());
                 }
+                LOG.info("收到腾讯云 API 响应: Action=" + action + ", Body=" + resp.body());
                 Object parsed = Json.parse(resp.body());
                 if (!(parsed instanceof Map)) {
-                    throw new IOException("Unexpected Tencent API JSON: not an object");
+                    throw new IOException("腾讯云 API 返回的 JSON 格式异常：非对象类型");
                 }
                 Map<String, Object> root = (Map<String, Object>) parsed;
                 Object rsp = root.get("Response");
@@ -144,6 +144,7 @@ public final class TencentTc3Client implements CloudClient {
                         String code = String.valueOf(e.get("Code"));
                         String msg = String.valueOf(e.get("Message"));
                         String requestId = String.valueOf(response.get("RequestId"));
+                        LOG.warning("腾讯云 API 返回业务错误: Code=" + code + ", Message=" + msg + ", RequestId=" + requestId);
                         TencentApiException tae = new TencentApiException(code, msg, requestId);
                         if (attempt < maxRetries && tae.isRetryable()) {
                             continue;
@@ -159,14 +160,14 @@ public final class TencentTc3Client implements CloudClient {
                 throw tae;
             } catch (IOException ioe) {
                 lastIo = ioe;
-                if (attempt < maxRetries) continue;
+                LOG.log(Level.WARNING, "腾讯云 API I/O 错误 (Action=" + action + ")", ioe);
             } catch (InterruptedException ie) {
                 lastInterrupted = ie;
-                if (attempt < maxRetries) continue;
+                LOG.log(Level.WARNING, "腾讯云 API 请求被中断 (Action=" + action + ")", ie);
             }
         }
         if (lastInterrupted != null) throw lastInterrupted;
-        throw Objects.requireNonNullElseGet(lastIo, () -> new IOException("Tencent API request failed"));
+        throw Objects.requireNonNullElseGet(lastIo, () -> new IOException("请求腾讯云 API 失败: " + action));
     }
 
     public static Map<String, Object> obj(Object... kv) {

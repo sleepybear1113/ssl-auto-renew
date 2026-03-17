@@ -7,19 +7,25 @@ import cn.sleepybear.tencent.TencentTc3Client;
 import java.util.Objects;
 
 /**
- * Factory for cloud clients.
+ * 云客户端工厂类。
  */
 public final class CloudClientFactory {
     private CloudClientFactory() {
     }
 
+    /**
+     * 根据账号配置创建对应的云客户端。
+     *
+     * @param account 账号配置
+     * @return 对应的云客户端实例
+     */
     public static CloudClient create(AccountConfig account) {
-        Objects.requireNonNull(account, "account");
+        Objects.requireNonNull(account, "account 不能为空");
         CloudProviderType type = account.provider();
         if (type == CloudProviderType.TENCENT) {
             return new TencentTc3Client(account);
         }
-        throw new IllegalArgumentException("Unsupported provider: " + type);
+        throw new IllegalArgumentException("暂不支持的云服务商: " + type);
     }
 }
 

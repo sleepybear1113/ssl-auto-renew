@@ -7,9 +7,10 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Tencent Cloud SSL (ssl.tencentcloudapi.com) API wrapper on top of {@link TencentTc3Client}.
+ * 腾讯云 SSL 证书服务 (ssl.tencentcloudapi.com) API 包装类。
+ * 基于 {@link TencentTc3Client} 实现。
  * <p>
- * API version: 2019-12-05
+ * API 版本: 2019-12-05
  */
 public final class SslService {
     public static final String SERVICE = "ssl";
@@ -19,9 +20,12 @@ public final class SslService {
     private final TencentTc3Client client;
 
     public SslService(TencentTc3Client client) {
-        this.client = Objects.requireNonNull(client, "client");
+        this.client = Objects.requireNonNull(client, "client 不能为空");
     }
 
+    /**
+     * 查询证书列表。
+     */
     public Map<String, Object> describeCertificates(String searchKey, List<Integer> statusList, int offset, int limit)
             throws IOException, InterruptedException {
         Map<String, Object> payload = new HashMap<>();
@@ -32,18 +36,24 @@ public final class SslService {
         return client.requestJson(SERVICE, HOST, "DescribeCertificates", VERSION, payload);
     }
 
+    /**
+     * 获取单个证书详情。
+     */
     public Map<String, Object> describeCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DescribeCertificate", VERSION, TencentTc3Client.obj(
                 "CertificateId", certificateId
         ));
     }
 
+    /**
+     * 申请免费 DV 证书。
+     */
     public Map<String, Object> applyCertificate(String domainName, String dvAuthMethod, String oldCertificateId)
             throws IOException, InterruptedException {
         Map<String, Object> payload = new HashMap<>();
         payload.put("DomainName", domainName);
         payload.put("DvAuthMethod", dvAuthMethod);
-        // Free DV: type 83. Keep explicit but still override-able later if needed.
+        // 免费 DV 证书类型: 83
         payload.put("PackageType", "83");
         payload.put("ValidityPeriod", "3");
         if (oldCertificateId != null && !oldCertificateId.isBlank()) {
@@ -52,18 +62,27 @@ public final class SslService {
         return client.requestJson(SERVICE, HOST, "ApplyCertificate", VERSION, payload);
     }
 
+    /**
+     * 提交证书验证。
+     */
     public Map<String, Object> completeCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "CompleteCertificate", VERSION, TencentTc3Client.obj(
                 "CertificateId", certificateId
         ));
     }
 
+    /**
+     * 检查域名验证结果。
+     */
     public Map<String, Object> checkDomainVerification(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "CheckCertificateDomainVerification", VERSION, TencentTc3Client.obj(
                 "CertificateId", certificateId
         ));
     }
 
+    /**
+     * 下载证书。
+     */
     public Map<String, Object> downloadCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DownloadCertificate", VERSION, TencentTc3Client.obj(
                 "CertificateId", certificateId

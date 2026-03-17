@@ -20,11 +20,9 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 /**
- * java.util.logging setup for this project.
+ * 本项目的 java.util.logging 日志配置类。
  * <p>
- * Teach.md suggests a daily file name like {@code logs/ssl-YYYY-MM-DD.log}.
- * This implementation creates the file for "today" at startup. If you need
- * true runtime day-rolling, implement a small handler that reopens file when date changes.
+ * 每天生成一个日志文件，格式为：{@code logs/ssl-YYYY-MM-DD.log}。
  */
 public final class LogManager {
     private static final Logger ROOT = Logger.getLogger("");
@@ -34,10 +32,17 @@ public final class LogManager {
     private LogManager() {
     }
 
+    /**
+     * 配置日志系统。
+     *
+     * @param logsDir        日志存储目录
+     * @param retentionDays  日志保留天数
+     * @throws IOException 如果创建目录或文件失败
+     */
     public static synchronized void configure(Path logsDir, int retentionDays) throws IOException {
-        Objects.requireNonNull(logsDir, "logsDir");
+        Objects.requireNonNull(logsDir, "logsDir 不能为空");
         if (retentionDays < 1) {
-            throw new IllegalArgumentException("retentionDays must be >= 1");
+            throw new IllegalArgumentException("retentionDays 必须大于或等于 1");
         }
 
         Files.createDirectories(logsDir);
@@ -46,7 +51,7 @@ public final class LogManager {
         Path logFile = logsDir.resolve("ssl-" + DAY.format(LocalDate.now()) + ".log").toAbsolutePath().normalize();
         currentLogFile = logFile;
 
-        // Remove existing handlers to avoid duplicated output when restarted in IDE.
+        // 移除现有的处理程序，防止重复输出（如在 IDE 中多次运行）。
         for (Handler h : ROOT.getHandlers()) {
             ROOT.removeHandler(h);
         }
@@ -57,7 +62,7 @@ public final class LogManager {
         fh.setFormatter(new CompactFormatter());
 
         ROOT.addHandler(fh);
-        // Also log to console so that running in terminal still shows output.
+        // 同时输出到控制台。
         ConsoleHandler ch = new ConsoleHandler();
         ch.setLevel(Level.INFO);
         ch.setFormatter(new CompactFormatter());
@@ -69,6 +74,9 @@ public final class LogManager {
         return currentLogFile;
     }
 
+    /**
+     * 获取当前日志文件的最后若干行。
+     */
     public static String tailCurrentLog(int maxLines) throws IOException {
         Path f = currentLogFile;
         if (f == null) return "";
@@ -80,34 +88,52 @@ public final class LogManager {
         if (maxLines <= 0) return "";
         if (!Files.isReadable(file)) return "";
 
-        // For typical log sizes this is fine; still implemented with backward scan to avoid reading whole file.
+        // 采用逆向读取，避免读取整个大文件。
         Deque<String> lines = new ArrayDeque<>(maxLines);
         try (RandomAccessFile raf = new RandomAccessFile(file.toFile(), "r")) {
             long len = raf.length();
             long pos = len - 1;
             int lineCount = 0;
-            StringBuilder sb = new StringBuilder(256);
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
             while (pos >= 0 && lineCount < maxLines) {
                 raf.seek(pos);
                 int b = raf.read();
                 if (b == '\n') {
-                    if (sb.length() > 0) {
-                        lines.addFirst(sb.reverse().toString());
-                        sb.setLength(0);
+                    if (baos.size() > 0) {
+                        byte[] bytes = baos.toByteArray();
+                        reverseBytes(bytes);
+                        lines.addFirst(new String(bytes, StandardCharsets.UTF_8));
+                        baos.reset();
                         lineCount++;
                     }
                 } else if (b != '\r') {
-                    sb.append((char) b);
+                    baos.write(b);
                 }
                 pos--;
             }
-            if (sb.length() > 0 && lineCount < maxLines) {
-                lines.addFirst(sb.reverse().toString());
+            if (baos.size() > 0 && lineCount < maxLines) {
+                byte[] bytes = baos.toByteArray();
+                reverseBytes(bytes);
+                lines.addFirst(new String(bytes, StandardCharsets.UTF_8));
             }
         }
         return String.join("\n", lines);
     }
 
+    private static void reverseBytes(byte[] bytes) {
+        int i = 0, j = bytes.length - 1;
+        while (i < j) {
+            byte tmp = bytes[i];
+            bytes[i] = bytes[j];
+            bytes[j] = tmp;
+            i++;
+            j--;
+        }
+    }
+
+    /**
+     * 清理旧的日志文件。
+     */
     private static void cleanupOldLogs(Path logsDir, int retentionDays) {
         long now = System.currentTimeMillis();
         long cutoff = now - (long) retentionDays * 86_400_000L;
@@ -119,18 +145,19 @@ public final class LogManager {
                         Files.deleteIfExists(p);
                     }
                 } catch (Exception ignored) {
-                    // Best effort cleanup: never fail startup due to log cleanup.
+                    // 尽力而为。
                 }
             }
         } catch (Exception ignored) {
         }
     }
 
+    /**
+     * 紧凑的日志格式化器。
+     */
     private static final class CompactFormatter extends Formatter {
         @Override
         public String format(LogRecord r) {
-            // Example:
-            // 2026-03-16T12:34:56.789+0800 INFO cn.sleepybear.Main - message
             String ts = java.time.ZonedDateTime.ofInstant(
                     java.time.Instant.ofEpochMilli(r.getMillis()),
                     java.time.ZoneId.systemDefault()

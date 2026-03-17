@@ -1,9 +1,14 @@
 package cn.sleepybear.tencent;
 
+import java.io.Serial;
+
 /**
  * Tencent Cloud API error (Response.Error).
  */
 public final class TencentApiException extends RuntimeException {
+    @Serial
+    private static final long serialVersionUID = 1296282972164454134L;
+
     private final String code;
     private final String requestId;
 

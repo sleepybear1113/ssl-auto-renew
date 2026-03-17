@@ -28,31 +28,34 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 
 /**
- * Recursively scan local filesystem for certificate files and pair them with key files.
- * <p>
- * Teaching rules from teach.md:
- * - Multiple scan paths per account
- * - When .key & .crt name mismatch => warn and skip; never fail whole scan
- * - If SAN has multiple domains, only pick a primary domain for 1:1 matching (CN first, then first DNS SAN)
+ * 证书扫描器，负责递归扫描本地文件系统中的证书文件，并将其与私钥文件配对。
  */
 public final class CertScanner {
     private static final Logger LOG = Logger.getLogger(CertScanner.class.getName());
 
+    /**
+     * 扫描账号配置中指定的路径。
+     *
+     * @param account 账号配置
+     * @return 扫描到的证书信息集合
+     * @throws IOException 如果扫描过程中发生 I/O 错误
+     */
     public Set<CertLocalInfo> scan(AccountConfig account) throws IOException {
-        Objects.requireNonNull(account, "account");
+        Objects.requireNonNull(account, "account 不能为空");
         Set<Path> certFiles = new HashSet<>();
         Set<Path> keyFiles = new HashSet<>();
 
         for (Path root : account.scanPaths()) {
             if (root == null) continue;
             if (!Files.exists(root)) {
-                LOG.warning("Scan path does not exist: " + root);
+                LOG.warning("扫描路径不存在: " + root);
                 continue;
             }
             if (!Files.isReadable(root)) {
-                LOG.warning("Scan path not readable: " + root);
+                LOG.warning("扫描路径不可读: " + root);
                 continue;
             }
+            LOG.info("正在扫描目录: " + root);
             Files.walkFileTree(root, new SimpleFileVisitor<>() {
                 @Override
                 public FileVisitResult visitFile(Path file, BasicFileAttributes attrs) {
@@ -67,13 +70,14 @@ public final class CertScanner {
             });
         }
 
+        LOG.info("扫描完成。共找到 " + certFiles.size() + " 个证书文件和 " + keyFiles.size() + " 个私钥文件。");
+
         Map<String, Path> keysByBase = new HashMap<>();
         Map<String, Path> keysByNormalized = new HashMap<>();
         for (Path k : keyFiles) {
             String base = baseName(k);
             keysByBase.put(base, k);
             String norm = normalizeBase(base);
-            // Prefer first seen; if多个 key 归一到一个 norm，后续在匹配阶段会检测并告警
             keysByNormalized.putIfAbsent(norm, k);
         }
 
@@ -86,16 +90,16 @@ public final class CertScanner {
                 keyPath = keysByNormalized.get(norm);
             }
             if (keyPath == null) {
-                LOG.warning("No matching .key for cert: " + certPath);
+                LOG.warning("未找到与证书匹配的 .key 文件: " + certPath);
                 continue;
             }
 
             if (!Files.isReadable(certPath)) {
-                LOG.warning("Cert not readable: " + certPath);
+                LOG.warning("证书文件不可读: " + certPath);
                 continue;
             }
             if (!Files.isReadable(keyPath)) {
-                LOG.warning("Key not readable: " + keyPath);
+                LOG.warning("私钥文件不可读: " + keyPath);
                 continue;
             }
 
@@ -103,15 +107,17 @@ public final class CertScanner {
                 X509Certificate cert = readX509(certPath);
                 String domain = extractPrimaryDomain(cert).orElse(null);
                 if (domain == null || domain.isBlank()) {
-                    LOG.warning("Cannot extract domain from cert: " + certPath);
+                    LOG.warning("无法从证书中提取域名: " + certPath);
                     continue;
                 }
                 Instant notAfter = cert.getNotAfter().toInstant();
-                out.add(new CertLocalInfo(domain, notAfter, certPath.toAbsolutePath().normalize(), keyPath.toAbsolutePath().normalize()));
+                CertLocalInfo info = new CertLocalInfo(domain, notAfter, certPath.toAbsolutePath().normalize(), keyPath.toAbsolutePath().normalize());
+                out.add(info);
+                LOG.info("已成功配对证书: 域名=" + domain + ", 到期时间=" + notAfter + ", 证书=" + certPath + ", 私钥=" + keyPath);
             } catch (CertificateException ce) {
-                LOG.log(Level.WARNING, "Invalid certificate, skipped: " + certPath, ce);
+                LOG.log(Level.WARNING, "无效的证书文件，已跳过: " + certPath, ce);
             } catch (Exception e) {
-                LOG.log(Level.WARNING, "Failed reading certificate, skipped: " + certPath, e);
+                LOG.log(Level.WARNING, "读取证书文件失败，已跳过: " + certPath, e);
             }
         }
 
@@ -139,7 +145,7 @@ public final class CertScanner {
         int idxDash = base.indexOf('-');
         if (idxUnderscore >= 0 && idxUnderscore < cut) cut = idxUnderscore;
         if (idxDash >= 0 && idxDash < cut) cut = idxDash;
-        if (cut <= 0 || cut == base.length()) {
+        if (cut == 0 || cut == base.length()) {
             return base;
         }
         return base.substring(0, cut);

@@ -11,18 +11,23 @@ import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Executes system commands for reload/restart.
- * <p>
- * Intended usage:
- * - account-specific commands (e.g. docker restart xxx)
- * - global command (e.g. nginx -s reload)
+ * 命令执行器，负责执行系统命令（如服务重载、重启等）。
  */
 public final class CommandExecutor {
     private CommandExecutor() {
     }
 
+    /**
+     * 运行系统命令。
+     *
+     * @param command 待执行的命令字符串
+     * @param timeout 超时时间
+     * @return 执行结果，包含退出码、标准输出和标准错误
+     * @throws IOException          如果发生 I/O 错误
+     * @throws InterruptedException 如果线程被中断
+     */
     public static Result run(String command, Duration timeout) throws IOException, InterruptedException {
-        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(command, "command 不能为空");
         if (timeout == null || timeout.isZero() || timeout.isNegative()) {
             timeout = Duration.ofSeconds(60);
         }
@@ -53,7 +58,7 @@ public final class CommandExecutor {
             boolean finished = p.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
                 p.destroyForcibly();
-                throw new IOException("Command timeout after " + timeout + ": " + cmd);
+                throw new IOException("命令执行超时 (" + timeout + "): " + cmd);
             }
             stdout = out.lines().reduce("", (a, b) -> a.isEmpty() ? b : a + "\n" + b);
             stderr = err.lines().reduce("", (a, b) -> a.isEmpty() ? b : a + "\n" + b);
@@ -62,11 +67,7 @@ public final class CommandExecutor {
         return new Result(p.exitValue(), stdout, stderr);
     }
 
-    public static final class Result {
-        public final int exitCode;
-        public final String stdout;
-        public final String stderr;
-
+    public record Result(int exitCode, String stdout, String stderr) {
         public Result(int exitCode, String stdout, String stderr) {
             this.exitCode = exitCode;
             this.stdout = stdout == null ? "" : stdout;

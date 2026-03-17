@@ -52,72 +52,76 @@ public final class Json {
     }
 
     private static void writeJson(StringBuilder sb, Object v) {
-        if (v == null) {
-            sb.append("null");
-            return;
-        }
-        if (v instanceof String s) {
-            sb.append('"');
-            for (int i = 0; i < s.length(); i++) {
-                char c = s.charAt(i);
-                switch (c) {
-                    case '"' -> sb.append("\\\"");
-                    case '\\' -> sb.append("\\\\");
-                    case '\b' -> sb.append("\\b");
-                    case '\f' -> sb.append("\\f");
-                    case '\n' -> sb.append("\\n");
-                    case '\r' -> sb.append("\\r");
-                    case '\t' -> sb.append("\\t");
-                    default -> {
-                        if (c < 0x20) {
-                            sb.append("\\u");
-                            sb.append(String.format("%04x", (int) c));
-                        } else {
-                            sb.append(c);
+        switch (v) {
+            case null -> {
+                sb.append("null");
+                return;
+            }
+            case String s -> {
+                sb.append('"');
+                for (int i = 0; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    switch (c) {
+                        case '"' -> sb.append("\\\"");
+                        case '\\' -> sb.append("\\\\");
+                        case '\b' -> sb.append("\\b");
+                        case '\f' -> sb.append("\\f");
+                        case '\n' -> sb.append("\\n");
+                        case '\r' -> sb.append("\\r");
+                        case '\t' -> sb.append("\\t");
+                        default -> {
+                            if (c < 0x20) {
+                                sb.append("\\u");
+                                sb.append(String.format("%04x", (int) c));
+                            } else {
+                                sb.append(c);
+                            }
                         }
                     }
                 }
+                sb.append('"');
+                return;
             }
-            sb.append('"');
-            return;
-        }
-        if (v instanceof Boolean b) {
-            sb.append(b ? "true" : "false");
-            return;
-        }
-        if (v instanceof BigDecimal bd) {
-            sb.append(bd.toPlainString());
-            return;
-        }
-        if (v instanceof Number n) {
-            sb.append(n.toString());
-            return;
-        }
-        if (v instanceof Map<?, ?> m) {
-            sb.append('{');
-            boolean first = true;
-            for (var e : m.entrySet()) {
-                Object k = e.getKey();
-                if (!(k instanceof String ks)) {
-                    throw new IllegalArgumentException("JSON object key must be String");
+            case Boolean b -> {
+                sb.append(b ? "true" : "false");
+                return;
+            }
+            case BigDecimal bd -> {
+                sb.append(bd.toPlainString());
+                return;
+            }
+            case Number n -> {
+                sb.append(n);
+                return;
+            }
+            case Map<?, ?> m -> {
+                sb.append('{');
+                boolean first = true;
+                for (var e : m.entrySet()) {
+                    Object k = e.getKey();
+                    if (!(k instanceof String ks)) {
+                        throw new IllegalArgumentException("JSON object key must be String");
+                    }
+                    if (!first) sb.append(',');
+                    first = false;
+                    writeJson(sb, ks);
+                    sb.append(':');
+                    writeJson(sb, e.getValue());
                 }
-                if (!first) sb.append(',');
-                first = false;
-                writeJson(sb, ks);
-                sb.append(':');
-                writeJson(sb, e.getValue());
+                sb.append('}');
+                return;
             }
-            sb.append('}');
-            return;
-        }
-        if (v instanceof List<?> list) {
-            sb.append('[');
-            for (int i = 0; i < list.size(); i++) {
-                if (i > 0) sb.append(',');
-                writeJson(sb, list.get(i));
+            case List<?> list -> {
+                sb.append('[');
+                for (int i = 0; i < list.size(); i++) {
+                    if (i > 0) sb.append(',');
+                    writeJson(sb, list.get(i));
+                }
+                sb.append(']');
+                return;
             }
-            sb.append(']');
-            return;
+            default -> {
+            }
         }
         throw new IllegalArgumentException("Unsupported JSON value type: " + v.getClass().getName());
     }
@@ -209,7 +213,7 @@ public final class Json {
         private List<Object> parseArray() {
             expect('[');
             skipWs();
-            var list = new ArrayList<Object>();
+            var list = new ArrayList<>();
             if (tryConsume(']')) {
                 return list;
             }

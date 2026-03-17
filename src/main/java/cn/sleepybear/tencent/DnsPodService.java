@@ -6,9 +6,10 @@ import java.util.Map;
 import java.util.Objects;
 
 /**
- * Tencent Cloud DNSPod (dnspod.tencentcloudapi.com) API wrapper on top of {@link TencentTc3Client}.
+ * 腾讯云 DNSPod (dnspod.tencentcloudapi.com) API 包装类。
+ * 基于 {@link TencentTc3Client} 实现。
  * <p>
- * API version: 2021-03-23
+ * API 版本: 2021-03-23
  */
 public final class DnsPodService {
     public static final String SERVICE = "dnspod";
@@ -18,9 +19,12 @@ public final class DnsPodService {
     private final TencentTc3Client client;
 
     public DnsPodService(TencentTc3Client client) {
-        this.client = Objects.requireNonNull(client, "client");
+        this.client = Objects.requireNonNull(client, "client 不能为空");
     }
 
+    /**
+     * 查询记录列表。
+     */
     public Map<String, Object> describeRecordList(String domain, String subdomain, String recordType, int offset, int limit)
             throws IOException, InterruptedException {
         Map<String, Object> payload = new HashMap<>();
@@ -32,6 +36,9 @@ public final class DnsPodService {
         return client.requestJson(SERVICE, HOST, "DescribeRecordList", VERSION, payload);
     }
 
+    /**
+     * 创建 DNS 记录。
+     */
     public Map<String, Object> createRecord(String domain, String subDomain, String recordType, String recordLine, String value, int ttl)
             throws IOException, InterruptedException {
         Map<String, Object> payload = new HashMap<>();
@@ -44,6 +51,9 @@ public final class DnsPodService {
         return client.requestJson(SERVICE, HOST, "CreateRecord", VERSION, payload);
     }
 
+    /**
+     * 删除 DNS 记录。
+     */
     public Map<String, Object> deleteRecord(String domain, int recordId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DeleteRecord", VERSION, TencentTc3Client.obj(
                 "Domain", domain,

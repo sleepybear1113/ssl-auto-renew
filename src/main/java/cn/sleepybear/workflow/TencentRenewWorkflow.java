@@ -17,6 +17,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -27,21 +30,22 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * End-to-end workflow for Tencent Cloud free DV certificates.
- *
- * Flow:
- * - scan local certs
- * - if expiring within threshold -> try renew/apply on Tencent SSL
- * - for DNS validation (DNS): use DNSPod API to create TXT record
- * - poll until issued (10 minutes, every 30 seconds)
- * - download certificate zip, extract Nginx pair
- * - atomic install + reload commands
+ * 腾讯云免费 DV 证书自动续期端到端工作流。
+ * <p>
+ * 流程：
+ * - 扫描本地证书
+ * - 如果证书即将在阈值内过期 -> 尝试在腾讯云 SSL 平台续期/申请
+ * - 对于 DNS 验证（DNS）：使用 DNSPod API 创建 TXT 记录
+ * - 轮询直到证书签发（最长等待 10 分钟，每 30 秒查询一次）
+ * - 下载证书压缩包，提取 Nginx 格式的证书对（crt + key）
+ * - 原子化安装并执行重载命令
  */
 public final class TencentRenewWorkflow {
     private static final Logger LOG = Logger.getLogger(TencentRenewWorkflow.class.getName());
@@ -49,28 +53,37 @@ public final class TencentRenewWorkflow {
     private final AppConfig appConfig;
 
     public TencentRenewWorkflow(AppConfig appConfig) {
-        this.appConfig = Objects.requireNonNull(appConfig, "appConfig");
+        this.appConfig = Objects.requireNonNull(appConfig, "appConfig 不能为空");
     }
 
+    /**
+     * 为指定的账号运行一次续期流程。
+     *
+     * @param account 账号配置
+     */
     public void runOnce(AccountConfig account) {
-        Objects.requireNonNull(account, "account");
+        Objects.requireNonNull(account, "account 不能为空");
+        LOG.info("开始处理账号: " + account.name());
         if (account.tencent() == null) {
-            LOG.warning("Tencent config missing, skip account: " + account.name());
+            LOG.warning("腾讯云配置缺失，跳过账号: " + account.name());
             return;
         }
 
         Set<CertLocalInfo> locals;
         try {
+            LOG.info("正在扫描账号 [" + account.name() + "] 的本地证书...");
             locals = new CertScanner().scan(account);
         } catch (Exception e) {
-            LOG.log(Level.WARNING, "Local scan failed for account: " + account.name(), e);
+            LOG.log(Level.WARNING, "账号 [" + account.name() + "] 的本地扫描失败", e);
             return;
         }
 
         if (locals.isEmpty()) {
-            LOG.info("No local certificates found for account: " + account.name());
+            LOG.info("账号 [" + account.name() + "] 未找到本地证书配置");
             return;
         }
+
+        LOG.info("账号 [" + account.name() + "] 扫描完成，共找到 " + locals.size() + " 个证书项");
 
         TencentTc3Client tc3 = new TencentTc3Client(account);
         SslService ssl = new SslService(tc3);
@@ -81,11 +94,22 @@ public final class TencentRenewWorkflow {
             try {
                 handleOne(account, local, ssl, dnsPod, installer);
             } catch (Exception e) {
-                LOG.log(Level.WARNING, "Workflow failed for domain=" + local.primaryDomain(), e);
+                LOG.log(Level.WARNING, "域名 [" + local.primaryDomain() + "] 的自动续期流程失败", e);
             }
         }
+        LOG.info("账号 [" + account.name() + "] 处理完成");
     }
 
+    /**
+     * 处理单个证书项的续期逻辑。
+     *
+     * @param account   账号配置
+     * @param local     本地证书信息
+     * @param ssl       SSL 服务
+     * @param dnsPod    DNSPod 服务
+     * @param installer 证书安装器
+     * @throws Exception 处理过程中的异常
+     */
     private void handleOne(
             AccountConfig account,
             CertLocalInfo local,
@@ -96,69 +120,116 @@ public final class TencentRenewWorkflow {
         int threshold = appConfig.renewThresholdDays();
         long daysLeft = ChronoUnit.DAYS.between(Instant.now(), local.notAfter());
         if (daysLeft > threshold) {
+            LOG.info("域名 [" + local.primaryDomain() + "] 有效期充足 (" + daysLeft + "天 > " + threshold + "天)，无需更新");
             return;
         }
 
         String domain = local.primaryDomain();
-        LOG.info("Domain expiring soon (" + daysLeft + "d <= " + threshold + "d), start renew: " + domain);
+        LOG.info("域名 [" + domain + "] 即将过期 (" + daysLeft + "天 <= 阈值 " + threshold + "天)，开始续期流程...");
 
-        String oldCertId = findLatestIssuedCertIdByDomain(ssl, domain).orElse(null);
+        LOG.info("正在查询腾讯云上域名 [" + domain + "] 已签发的最新证书...");
+        Map<String, Object> latestCert = findLatestIssuedCertByDomain(ssl, domain).orElse(null);
+        String oldCertId = latestCert == null ? null : extractString(latestCert, "CertificateId");
+        if (latestCert != null) {
+            String endTimeStr = extractString(latestCert, "CertEndTime");
+            Instant endTime = parseTencentTime(endTimeStr);
+            long remoteDaysLeft = ChronoUnit.DAYS.between(Instant.now(), endTime);
+            if (remoteDaysLeft > threshold) {
+                LOG.info("腾讯云上已存在有效的证书: certId=" + oldCertId + " (剩余 " + remoteDaysLeft + "天 > 阈值 " + threshold + "天)，跳过申请，直接下载安装。");
+                downloadAndInstall(ssl, oldCertId, local, installer, account);
+                return;
+            }
+        }
 
         String dvAuthMethod = account.tencent().dvAuthMethod();
         if (dvAuthMethod == null || dvAuthMethod.isBlank()) dvAuthMethod = "DNS";
 
+        LOG.info("正在申请新证书: 域名=" + domain + ", 验证方式=" + dvAuthMethod);
         String certId = extractString(extractResponse(ssl.applyCertificate(domain, dvAuthMethod, oldCertId)), "CertificateId");
         if (certId == null || certId.isBlank()) {
-            throw new IOException("ApplyCertificate returned empty CertificateId for domain=" + domain);
+            throw new IOException("申请证书失败：域名=" + domain + "，API 返回的 CertificateId 为空");
         }
-        LOG.info("ApplyCertificate ok: domain=" + domain + " certId=" + certId);
+        LOG.info("证书申请提交成功: 域名=" + domain + ", 证书ID=" + certId);
 
         if ("DNS".equalsIgnoreCase(dvAuthMethod)) {
+            LOG.info("正在处理 DNS 验证...");
             ensureDnsTxtRecord(account, ssl, dnsPod, certId);
         } else if ("DNS_AUTO".equalsIgnoreCase(dvAuthMethod)) {
-            // Tencent will attempt to create records automatically (domain must be hosted in Tencent DNS).
+            LOG.info("使用 DNS_AUTO 验证，等待腾讯云自动处理 DNS 记录...");
         } else {
-            throw new IllegalArgumentException("Unsupported dvAuthMethod for auto mode: " + dvAuthMethod + " (domain=" + domain + ")");
+            throw new IllegalArgumentException("自动模式不支持的验证方式: " + dvAuthMethod + " (域名=" + domain + ")");
         }
 
-        // Some flows require explicit trigger. Ignore unsupported errors.
+        // 某些流程可能需要显式触发验证。
         try {
             ssl.completeCertificate(certId);
         } catch (TencentApiException ignored) {
+            // 忽略不支持该操作的错误
         }
 
+        LOG.info("等待证书签发 (预计需要几分钟)...");
         waitUntilIssued(ssl, certId, Duration.ofMinutes(10), Duration.ofSeconds(30));
-        LOG.info("Certificate issued: certId=" + certId);
+        LOG.info("证书签发成功: 证书ID=" + certId);
 
+        downloadAndInstall(ssl, certId, local, installer, account);
+    }
+
+    private void downloadAndInstall(
+            SslService ssl,
+            String certId,
+            CertLocalInfo local,
+            CertInstaller installer,
+            AccountConfig account
+    ) throws Exception {
+        LOG.info("正在下载证书压缩包: certId=" + certId);
         Path zip = downloadZipToTemp(ssl, certId);
+        LOG.info("正在从压缩包中提取 Nginx 格式证书对...");
         ExtractedPair pair = extractNginxPair(zip);
         if (pair == null) {
-            throw new IOException("Cannot find cert/key in downloaded zip: " + zip);
+            throw new IOException("在下载的压缩包中找不到证书或私钥文件: " + zip);
         }
 
+        LOG.info("正在安装证书: " + local.certPath() + "，私钥: " + local.keyPath());
         installer.install(pair.certFile, pair.keyFile, local.certPath(), local.keyPath());
-        LOG.info("Installed new cert: " + local.certPath() + " / " + local.keyPath());
+        LOG.info("证书安装成功");
 
         reload(account);
     }
 
-    private Optional<String> findLatestIssuedCertIdByDomain(SslService ssl, String domain) {
+    /**
+     * 在腾讯云 SSL 列表中查找指定域名的最新已签发证书。
+     */
+    private Optional<Map<String, Object>> findLatestIssuedCertByDomain(SslService ssl, String domain) {
         try {
             Map<String, Object> root = ssl.describeCertificates(domain, List.of(1), 0, 50); // 1=已通过
             Map<String, Object> resp = extractResponse(root);
             Object list = resp.get("Certificates");
             if (!(list instanceof List)) {
-                // Some accounts may return "Certificates" or "Certificates" absent; fall back to empty.
                 return Optional.empty();
             }
             @SuppressWarnings("unchecked")
             List<Map<String, Object>> items = (List<Map<String, Object>>) list;
             return items.stream()
                     .filter(m -> domain.equalsIgnoreCase(extractString(m, "Domain")))
-                    .max(Comparator.comparing(m -> extractString(m, "CertEndTime"), Comparator.nullsLast(String::compareTo)))
-                    .map(m -> extractString(m, "CertificateId"));
+                    .max(Comparator.comparing(m -> extractString(m, "CertEndTime"), Comparator.nullsLast(String::compareTo)));
         } catch (Exception e) {
+            LOG.log(Level.WARNING, "查询腾讯云证书列表出错 (域名=" + domain + ")", e);
             return Optional.empty();
+        }
+    }
+
+    /**
+     * 解析腾讯云 API 返回的时间字符串 (北京时间)。
+     */
+    private Instant parseTencentTime(String s) {
+        if (s == null || s.isBlank()) return Instant.MIN;
+        try {
+            return LocalDateTime.parse(s, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+                    .atZone(ZoneId.of("Asia/Shanghai"))
+                    .toInstant();
+        } catch (Exception e) {
+            LOG.warning("解析时间字符串失败: " + s);
+            return Instant.MIN;
         }
     }
 
@@ -166,13 +237,14 @@ public final class TencentRenewWorkflow {
             throws IOException, InterruptedException {
         String dnspodDomain = account.tencent().dnspodDomain();
         if (dnspodDomain == null || dnspodDomain.isBlank()) {
-            throw new IllegalArgumentException("dvAuthMethod=DNS requires account.<name>.tencent.dnspod.domain");
+            throw new IllegalArgumentException("验证方式为 DNS 时，需要在配置文件中指定账号下的 tencent.dnspod.domain");
         }
 
+        LOG.info("正在获取证书 [" + certId + "] 的 DNS 验证详情...");
         Map<String, Object> resp = extractResponse(ssl.describeCertificate(certId));
         Map<String, Object> dv = asMap(resp.get("DvAuthDetail"));
         if (dv == null) {
-            throw new IOException("DescribeCertificate missing DvAuthDetail for certId=" + certId);
+            throw new IOException("DescribeCertificate 返回的 DvAuthDetail 为空，证书ID=" + certId);
         }
 
         String sub = extractString(dv, "DvAuthKeySubDomain");
@@ -182,21 +254,23 @@ public final class TencentRenewWorkflow {
         }
         String value = extractString(dv, "DvAuthValue");
         if (sub == null || sub.isBlank() || value == null || value.isBlank()) {
-            throw new IOException("Invalid DvAuthDetail (sub/value empty) for certId=" + certId);
+            throw new IOException("DNS 验证信息不完整 (子域名或记录值为空)，证书ID=" + certId);
         }
 
         if (account.tencent().deleteOldTxt()) {
+            LOG.info("正在清理旧的 DNS TXT 记录: " + sub + "." + dnspodDomain);
             deleteExistingTxt(dnsPod, dnspodDomain, sub);
         }
 
-        // If already exists with same value, skip creation.
+        // 如果已存在相同值的记录，则跳过创建。
         if (existsTxtWithValue(dnsPod, dnspodDomain, sub, value)) {
-            LOG.info("DNS TXT already exists, skip create: " + sub + "." + dnspodDomain);
+            LOG.info("DNS TXT 记录已存在且值匹配，无需重新创建: " + sub + "." + dnspodDomain);
             return;
         }
 
+        LOG.info("正在创建 DNS TXT 记录: " + sub + "." + dnspodDomain + " -> " + value);
         dnsPod.createRecord(dnspodDomain, sub, "TXT", account.tencent().recordLine(), value, account.tencent().recordTtl());
-        LOG.info("DNS TXT created: " + sub + "." + dnspodDomain);
+        LOG.info("DNS TXT 记录创建成功");
     }
 
     private boolean existsTxtWithValue(DnsPodService dnsPod, String domain, String sub, String expectedValue)
@@ -231,6 +305,7 @@ public final class TencentRenewWorkflow {
             throws IOException, InterruptedException {
         long deadline = System.currentTimeMillis() + maxWait.toMillis();
         while (System.currentTimeMillis() < deadline) {
+            LOG.info("正在检查证书签发状态...");
             Map<String, Object> resp = extractResponse(ssl.checkDomainVerification(certId));
             Object vr = resp.get("VerificationResults");
             if (vr instanceof List) {
@@ -244,18 +319,22 @@ public final class TencentRenewWorkflow {
                         break;
                     }
                 }
-                if (allIssued) return;
+                if (allIssued) {
+                    LOG.info("所有域名验证已通过");
+                    return;
+                }
             }
-            Thread.sleep(interval.toMillis());
+            LOG.info("证书尚未签发，等待 " + interval.toSeconds() + " 秒后重试...");
+            TimeUnit.MILLISECONDS.sleep(interval.toMillis());
         }
-        throw new IOException("Timeout waiting for certificate issuance: " + certId);
+        throw new IOException("等待证书签发超时: 证书ID=" + certId);
     }
 
     private Path downloadZipToTemp(SslService ssl, String certId) throws IOException, InterruptedException {
         Map<String, Object> resp = extractResponse(ssl.downloadCertificate(certId));
         String content = extractString(resp, "Content");
         if (content == null || content.isBlank()) {
-            throw new IOException("DownloadCertificate returned empty Content for certId=" + certId);
+            throw new IOException("下载证书失败：API 返回的 Content 为空，证书ID=" + certId);
         }
         byte[] zip = Base64.getDecoder().decode(content);
         Path dir = Files.createTempDirectory("ssl-auto-renew-" + UUID.randomUUID());
@@ -282,11 +361,11 @@ public final class TencentRenewWorkflow {
             }
         }
 
-        // Prefer Nginx folder.
+        // 优先选择 Nginx 文件夹下的文件
         Path cert = findFirst(extracted, p -> p.toString().toLowerCase().contains("nginx") && p.toString().toLowerCase().endsWith(".crt"));
         Path key = findFirst(extracted, p -> p.toString().toLowerCase().contains("nginx") && p.toString().toLowerCase().endsWith(".key"));
         if (cert == null || key == null) {
-            // Fallback: any crt + key.
+            // 退而求其次：任何 crt/pem + key 文件
             cert = findFirst(extracted, p -> p.toString().toLowerCase().endsWith(".crt") || p.toString().toLowerCase().endsWith(".pem"));
             key = findFirst(extracted, p -> p.toString().toLowerCase().endsWith(".key"));
         }
@@ -305,7 +384,11 @@ public final class TencentRenewWorkflow {
         return null;
     }
 
+    /**
+     * 重载 Web 服务器配置。
+     */
     private void reload(AccountConfig account) {
+        LOG.info("正在执行服务重载命令...");
         for (String cmd : account.reloadCommands()) {
             runReload(cmd);
         }
@@ -316,14 +399,15 @@ public final class TencentRenewWorkflow {
 
     private void runReload(String cmd) {
         try {
+            LOG.info("执行命令: " + cmd);
             CommandExecutor.Result r = CommandExecutor.run(cmd, Duration.ofSeconds(60));
-            if (r.exitCode != 0) {
-                LOG.warning("Reload command failed (exitCode=" + r.exitCode + "): " + cmd + "\n" + r.stderr);
+            if (r.exitCode() != 0) {
+                LOG.warning("命令执行失败 (exitCode=" + r.exitCode() + "): " + cmd + "\n" + r.stderr());
             } else {
-                LOG.info("Reload command ok: " + cmd);
+                LOG.info("命令执行成功: " + cmd);
             }
         } catch (Exception e) {
-            LOG.log(Level.WARNING, "Reload command error: " + cmd, e);
+            LOG.log(Level.WARNING, "执行命令出错: " + cmd, e);
         }
     }
 
@@ -357,14 +441,7 @@ public final class TencentRenewWorkflow {
         return def;
     }
 
-    private static final class ExtractedPair {
-        final Path certFile;
-        final Path keyFile;
-
-        ExtractedPair(Path certFile, Path keyFile) {
-            this.certFile = certFile;
-            this.keyFile = keyFile;
-        }
+    private record ExtractedPair(Path certFile, Path keyFile) {
     }
 }
 
