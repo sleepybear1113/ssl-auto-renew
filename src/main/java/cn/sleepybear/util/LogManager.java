@@ -75,6 +75,34 @@ public final class LogManager {
     }
 
     /**
+     * 获取日志目录下的所有日志文件列表。
+     *
+     * @param logsDir 日志目录
+     * @return 按最后修改时间倒序排列的日志文件列表
+     */
+    public static java.util.List<Path> listLogFiles(Path logsDir) {
+        if (logsDir == null || !Files.isDirectory(logsDir)) {
+            return java.util.List.of();
+        }
+        try (DirectoryStream<Path> ds = Files.newDirectoryStream(logsDir, "ssl-*.log")) {
+            java.util.List<Path> out = new java.util.ArrayList<>();
+            for (Path p : ds) {
+                out.add(p);
+            }
+            out.sort((p1, p2) -> {
+                try {
+                    return Files.getLastModifiedTime(p2).compareTo(Files.getLastModifiedTime(p1));
+                } catch (IOException e) {
+                    return 0;
+                }
+            });
+            return out;
+        } catch (IOException e) {
+            return java.util.List.of();
+        }
+    }
+
+    /**
      * 获取当前日志文件的最后若干行。
      */
     public static String tailCurrentLog(int maxLines) throws IOException {

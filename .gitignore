@@ -44,7 +44,7 @@ temp/
 # =========================
 # Local configuration / secrets
 # =========================
-config.properties
+ssl-config.properties
 .env
 .env.*
 *.local

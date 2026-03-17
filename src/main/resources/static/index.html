@@ -92,7 +92,18 @@
             color: white;
         }
 
+        button.danger {
+            background: #991b1b;
+            color: white;
+        }
+
         .row {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .row-grid {
             display: grid;
             grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
             gap: 16px;
@@ -121,74 +132,157 @@
         }
 
         /* Config editor styles */
-        #config-container {
-            max-height: 500px;
-            overflow-y: auto;
+        #config-source-editor {
+            width: 100%;
+            height: 600px;
             background: rgba(15, 23, 42, 0.8);
+            color: #e5e7eb;
+            border: 1px solid rgba(148, 163, 184, 0.3);
             border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.5);
-            padding: 10px;
-            margin: 8px 0;
+            padding: 12px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+            font-size: 13px;
+            line-height: 1.5;
+            resize: vertical;
+            box-sizing: border-box;
+            outline: none;
         }
 
-        .config-row {
+        #config-source-editor:focus {
+            border-color: #4f46e5;
+        }
+
+        #log-container {
+            height: 600px;
+            background: rgba(15, 23, 42, 0.9);
+            border-radius: 8px;
+            border: 1px solid rgba(148, 163, 184, 0.3);
+            padding: 0;
+            display: flex;
+            flex-direction: column;
+        }
+
+        #log-header {
+            padding: 8px 12px;
+            background: rgba(255, 255, 255, 0.05);
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
             display: flex;
             align-items: center;
-            gap: 8px;
-            margin-bottom: 6px;
+            gap: 12px;
         }
 
-        .config-row input {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            color: #e5e7eb;
-            padding: 5px 8px;
-            border-radius: 4px;
+        #log-body {
+            flex: 1;
+            padding: 12px;
+            overflow-y: auto;
             font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
             font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            color: #d1d5db;
         }
 
-        .config-key {
-            flex: 1;
-        }
-
-        .config-value {
-            flex: 2;
-        }
-
-        .config-comment {
-            flex: 1;
-            color: #94a3b8;
-        }
-
-        .config-other {
-            flex: 1;
-        }
-
-        .config-empty-hint {
-            flex: 1;
-            color: #475569;
-            font-style: italic;
-            font-size: 11px;
-        }
-
-        .btn-del {
-            padding: 2px 8px;
-            background: #991b1b;
-            color: white;
+        .log-select {
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #e5e7eb;
+            padding: 4px 8px;
             border-radius: 4px;
-            font-size: 11px;
-            border: none;
-            cursor: pointer;
-        }
-
-        .btn-del:hover {
-            background: #b91c1c;
+            font-size: 12px;
+            outline: none;
         }
 
         .actions {
             display: flex;
             gap: 8px;
+        }
+
+        /* Tabs */
+        .tabs {
+            display: flex;
+            gap: 4px;
+            margin-bottom: 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        .tab {
+            padding: 8px 16px;
+            cursor: pointer;
+            border-radius: 8px 8px 0 0;
+            font-size: 14px;
+            color: rgba(229, 231, 235, 0.6);
+        }
+
+        .tab.active {
+            background: rgba(255, 255, 255, 0.1);
+            color: #e5e7eb;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-bottom: none;
+        }
+
+        .tab-content {
+            display: none;
+        }
+
+        .tab-content.active {
+            display: block;
+        }
+
+        /* Form styles */
+        .form-group {
+            margin-bottom: 12px;
+        }
+
+        .form-group label {
+            display: block;
+            font-size: 13px;
+            margin-bottom: 4px;
+            color: #94a3b8;
+        }
+
+        .form-group input, .form-group select {
+            width: 100%;
+            background: rgba(255, 255, 255, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            color: #e5e7eb;
+            padding: 8px;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 13px;
+        }
+
+        .form-hint {
+            font-size: 11px;
+            color: rgba(148, 163, 184, 0.8);
+            margin-top: 2px;
+        }
+
+        .account-item {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            padding: 12px;
+            margin-bottom: 12px;
+        }
+
+        .account-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+            padding-bottom: 8px;
+        }
+
+        .account-title {
+            font-weight: bold;
+            font-size: 14px;
+        }
+
+        .grid-2 {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
         }
     </style>
 </head>
@@ -201,27 +295,63 @@
 
     <div class="row">
         <div class="panel">
-            <div class="muted">配置文件（config.properties）- 按条编辑并保存（重启后生效）</div>
-
-            <div id="config-container">
-                <div class="muted" style="padding: 20px; text-align: center;">加载中...</div>
+            <div class="tabs">
+                <div id="tab-visual" class="tab active" onclick="switchTab('visual')">可视化编辑</div>
+                <div id="tab-source" class="tab" onclick="switchTab('source')">源码编辑</div>
+                <div id="tab-logs" class="tab" onclick="switchTab('logs')">运行日志</div>
             </div>
 
-            <div class="actions">
-                <button class="secondary" onclick="addItem('kv')">+ 添加配置项</button>
-                <button class="secondary" onclick="addItem('comment')">+ 添加注释</button>
-                <button class="secondary" onclick="addItem('empty')">+ 添加空行</button>
+            <div id="content-visual" class="tab-content active">
+                <div id="visual-container" style="max-height: 600px; overflow-y: auto; padding-right: 4px;">
+                    <!-- Visual form will be injected here -->
+                    <div class="muted" style="padding: 20px; text-align: center;">加载中...</div>
+                </div>
+                <div class="actions" style="margin-top: 12px; display: flex; justify-content: space-between;">
+                    <button class="secondary" onclick="addAccount()">+ 新增账户</button>
+                    <button class="primary" onclick="saveConfigFromVisual()">保存所有修改</button>
+                </div>
             </div>
 
-            <div class="status-line">
-                <button id="config-save" class="primary" onclick="saveConfig()">保存配置</button>
-                <div id="config-status" class="status-text"></div>
+            <div id="content-source" class="tab-content">
+                <textarea id="config-source-editor" spellcheck="false" placeholder="正在加载配置文件..."></textarea>
+                <div class="actions" style="margin-top: 12px;">
+                    <button class="primary" onclick="saveConfigFromSource()">保存配置文件</button>
+                    <span id="config-status" class="status-text"></span>
+                </div>
+            </div>
+
+            <div id="content-logs" class="tab-content">
+                <div id="log-container">
+                    <div id="log-header">
+                        <span class="muted">日志文件:</span>
+                        <select id="log-file-select" class="log-select" onchange="loadLogFile(this.value)">
+                            <option value="">加载中...</option>
+                        </select>
+                        <button class="secondary" style="padding: 2px 10px;" onclick="refreshLogs()">刷新</button>
+                    </div>
+                    <div id="log-body">加载中...</div>
+                </div>
             </div>
         </div>
 
-        <div class="panel">
-            <div class="muted">实时运行日志（每 3 秒刷新，最后 100 行）</div>
-            <pre id="log-content">加载中...</pre>
+        <div class="row-grid">
+            <div class="panel">
+                <div class="muted" style="margin-bottom: 8px;">本地证书扫描状态</div>
+                <div id="certs-container">
+                    <div class="muted" style="padding: 20px; text-align: center;">加载中...</div>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="muted" style="margin-bottom: 8px;">系统信息</div>
+                <div class="status-text">
+                    建议每 24 小时检查一次日志确认续期成功。<br/>
+                    配置文件修改后，程序需要重启生效。
+                </div>
+                <div class="status-line">
+                    <span class="status-text" id="status-msg">就绪</span>
+                </div>
+            </div>
         </div>
     </div>
 </div>

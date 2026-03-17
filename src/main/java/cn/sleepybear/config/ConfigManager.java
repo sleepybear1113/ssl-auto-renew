@@ -30,7 +30,7 @@ public final class ConfigManager {
     public static AppConfig load(Path propertiesPath) throws IOException {
         Objects.requireNonNull(propertiesPath, "propertiesPath 不能为空");
         if (!Files.exists(propertiesPath)) {
-            throw new IllegalArgumentException("找不到配置文件: " + propertiesPath.toAbsolutePath());
+            generateDefaultConfig(propertiesPath);
         }
         if (!Files.isRegularFile(propertiesPath) || !Files.isReadable(propertiesPath)) {
             throw new IllegalArgumentException("配置文件不可读: " + propertiesPath.toAbsolutePath());
@@ -61,6 +61,65 @@ public final class ConfigManager {
                 web,
                 accounts
         );
+    }
+
+    private static void generateDefaultConfig(Path path) throws IOException {
+        String defaultConfig = """
+                #
+                # ssl-auto-renew runtime config
+                #
+                # Note:
+                # - This project is designed to run without Spring. It reads this properties file directly.
+                # - Values here are examples. Do NOT commit real secrets.
+                #
+
+                #
+                # Global settings
+                #
+                # 扫描间隔时间 (秒)
+                app.scan.intervalSeconds=3600
+                # 证书到期前多少天开始续期
+                app.renew.thresholdDays=30
+                # 备份目录
+                app.backup.dir=backup
+                # 日志目录
+                app.logs.dir=logs
+                # 日志保留天数
+                app.log.retentionDays=14
+
+                # 可选全局重载命令 (在每个账号重载命令之后执行)
+                app.reload.command=
+
+                #
+                # Web admin
+                #
+                # 是否启用 Web 管理后台
+                web.enabled=true
+                # 绑定地址
+                web.bind=0.0.0.0
+                # 端口号
+                web.port=17932
+
+                # Web 管理后台账号密码，建议生产环境修改
+                web.admin.user=admin
+                web.admin.password=ssl123456
+
+                # 允许访问的 IP 白名单 (CIDR 格式，逗号分隔，为空表示允许所有)
+                # 例如: 127.0.0.1/32,192.168.1.0/24
+                web.ip.allowlist=
+
+                # 暴力破解保护
+                web.auth.maxFailures=5
+                web.auth.banMinutes=60
+
+                #
+                # Accounts
+                #
+                # 支持多个账号，每个账号由一个名称标识
+                # 使用 accounts=... 声明启用的账号名，逗号分隔
+                accounts=
+                """;
+        Files.writeString(path, defaultConfig, StandardCharsets.UTF_8);
     }
 
     private static WebConfig loadWebConfig(Properties p) {

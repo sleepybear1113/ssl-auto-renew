@@ -83,7 +83,7 @@ public final class Main {
         if (args.length >= 1 && args[0] != null && !args[0].isBlank()) {
             return Path.of(args[0]).toAbsolutePath().normalize();
         }
-        return Path.of("config.properties").toAbsolutePath().normalize();
+        return Path.of("ssl-config.properties").toAbsolutePath().normalize();
     }
 
     private static void runOnce(cn.sleepybear.config.AppConfig config) {

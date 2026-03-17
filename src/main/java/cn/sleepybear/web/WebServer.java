@@ -201,8 +201,51 @@ public final class WebServer {
     private final class ApiLogsHandler extends BaseHandler {
         @Override
         protected void doHandle(HttpExchange exchange) throws Exception {
-            String text = LogManager.tailCurrentLog(100);
-            sendText(exchange, 200, text);
+            String path = exchange.getRequestURI().getPath();
+            if ("/api/logs/list".equals(path)) {
+                java.util.List<java.nio.file.Path> files = LogManager.listLogFiles(config.logsDir());
+                java.util.List<String> fileNames = files.stream()
+                        .map(p -> p.getFileName().toString())
+                        .toList();
+                sendJson(exchange, 200, fileNames);
+            } else if ("/api/logs/view".equals(path)) {
+                Map<String, String> query = parseQuery(exchange.getRequestURI().getQuery());
+                String fileName = query.get("file");
+                if (fileName == null || fileName.isBlank()) {
+                    sendText(exchange, 400, "Missing 'file' parameter");
+                    return;
+                }
+                java.nio.file.Path logFile = config.logsDir().resolve(fileName).toAbsolutePath().normalize();
+                if (!logFile.startsWith(config.logsDir().toAbsolutePath())) {
+                    sendText(exchange, 403, "Forbidden");
+                    return;
+                }
+                if (!java.nio.file.Files.exists(logFile)) {
+                    sendText(exchange, 404, "Log file not found");
+                    return;
+                }
+                // 返回最后 500 行，避免文件过大。
+                String text = LogManager.tailLines(logFile, 500);
+                sendText(exchange, 200, text);
+            } else {
+                // 默认行为：返回当前日志。
+                String text = LogManager.tailCurrentLog(100);
+                sendText(exchange, 200, text);
+            }
+        }
+
+        private Map<String, String> parseQuery(String query) {
+            Map<String, String> params = new java.util.HashMap<>();
+            if (query == null || query.isBlank()) return params;
+            for (String param : query.split("&")) {
+                String[] entry = param.split("=");
+                if (entry.length > 1) {
+                    params.put(entry[0], entry[1]);
+                } else if (entry.length == 1) {
+                    params.put(entry[0], "");
+                }
+            }
+            return params;
         }
     }
 
@@ -228,54 +271,18 @@ public final class WebServer {
         }
 
         private void handleGet(HttpExchange exchange) throws IOException {
-            List<String> lines = java.nio.file.Files.readAllLines(configPath, StandardCharsets.UTF_8);
-            List<Map<String, Object>> items = new ArrayList<>();
-            for (String line : lines) {
-                Map<String, Object> item = new LinkedHashMap<>();
-                String trimmed = line.trim();
-                if (trimmed.startsWith("#")) {
-                    item.put("type", "comment");
-                    item.put("value", line);
-                } else if (line.contains("=")) {
-                    int idx = line.indexOf('=');
-                    item.put("type", "kv");
-                    item.put("key", line.substring(0, idx).trim());
-                    item.put("value", line.substring(idx + 1).trim());
-                } else if (trimmed.isEmpty()) {
-                    item.put("type", "empty");
-                    item.put("value", "");
-                } else {
-                    item.put("type", "other");
-                    item.put("value", line);
-                }
-                items.add(item);
-            }
-            sendJson(exchange, 200, items);
+            String text = java.nio.file.Files.readString(configPath, StandardCharsets.UTF_8);
+            sendText(exchange, 200, text);
         }
 
         private void handlePost(HttpExchange exchange) throws IOException {
             byte[] bodyBytes = exchange.getRequestBody().readAllBytes();
-            String jsonStr = new String(bodyBytes, StandardCharsets.UTF_8);
-            Object parsed = cn.sleepybear.util.json.Json.parse(jsonStr);
-            if (!(parsed instanceof List<?> list)) {
-                sendText(exchange, 400, "预期的 JSON 格式应为对象数组");
+            String text = new String(bodyBytes, StandardCharsets.UTF_8);
+            if (text.isBlank()) {
+                sendText(exchange, 400, "Config content cannot be empty");
                 return;
             }
 
-            StringBuilder sb = new StringBuilder();
-            for (Object obj : list) {
-                if (!(obj instanceof Map<?, ?> item)) continue;
-                String type = String.valueOf(item.get("type"));
-                if ("kv".equals(type)) {
-                    sb.append(Objects.toString(item.get("key"), "")).append("=").append(Objects.toString(item.get("value"), "")).append("\n");
-                } else if ("comment".equals(type) || "other".equals(type)) {
-                    sb.append(Objects.toString(item.get("value"), "")).append("\n");
-                } else if ("empty".equals(type)) {
-                    sb.append("\n");
-                }
-            }
-
-            String text = sb.toString();
             // 在覆盖前先创建一个备份。
             java.nio.file.Path backup = configPath.resolveSibling(configPath.getFileName().toString() + ".bak");
             try {
