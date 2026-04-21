@@ -30,6 +30,7 @@ public final class ConfigManager {
     public static AppConfig load(Path propertiesPath) throws IOException {
         Objects.requireNonNull(propertiesPath, "propertiesPath 不能为空");
         if (!Files.exists(propertiesPath)) {
+            // 首次运行时自动生成模板配置，降低部署门槛。
             generateDefaultConfig(propertiesPath);
         }
         if (!Files.isRegularFile(propertiesPath) || !Files.isReadable(propertiesPath)) {
@@ -63,6 +64,12 @@ public final class ConfigManager {
         );
     }
 
+    /**
+     * 生成默认配置模板。
+     *
+     * @param path 配置文件路径
+     * @throws IOException 写入模板失败时抛出
+     */
     private static void generateDefaultConfig(Path path) throws IOException {
         String defaultConfig = """
                 #
@@ -112,6 +119,11 @@ public final class ConfigManager {
                 web.auth.maxFailures=5
                 web.auth.banMinutes=60
 
+                # 管理后台界面主题: light / dark
+                web.ui.theme=light
+                # 运行日志默认自动刷新间隔（秒）: 1 / 5 / 10 / 30 / 60
+                web.ui.logRefreshIntervalSeconds=30
+
                 #
                 # Accounts
                 #
@@ -122,6 +134,9 @@ public final class ConfigManager {
         Files.writeString(path, defaultConfig, StandardCharsets.UTF_8);
     }
 
+    /**
+     * 加载 Web 管理台相关配置。
+     */
     private static WebConfig loadWebConfig(Properties p) {
         boolean enabled = getBoolean(p, "web.enabled", true);
         String bind = getString(p, "web.bind", "0.0.0.0").trim();
@@ -133,10 +148,17 @@ public final class ConfigManager {
         List<CidrBlock> allowlist = parseCidrList(getString(p, "web.ip.allowlist", "").trim());
         int maxFailures = (int) getLong(p, "web.auth.maxFailures", 5, 1, 50);
         int banMinutes = (int) getLong(p, "web.auth.banMinutes", 60, 1, 1440 * 30);
+        String uiTheme = parseUiTheme(getString(p, "web.ui.theme", "light"));
+        int uiLogRefreshIntervalSeconds = parseUiLogRefreshIntervalSeconds(
+                (int) getLong(p, "web.ui.logRefreshIntervalSeconds", 30, 1, 60)
+        );
 
-        return new WebConfig(enabled, bind, port, user, pass, allowlist, maxFailures, banMinutes);
+        return new WebConfig(enabled, bind, port, user, pass, allowlist, maxFailures, banMinutes, uiTheme, uiLogRefreshIntervalSeconds);
     }
 
+    /**
+     * 加载所有账号配置。
+     */
     private static List<AccountConfig> loadAccounts(Properties p) {
         String accountsRaw = getString(p, "accounts", "").trim();
         if (accountsRaw.isBlank()) {
@@ -195,11 +217,14 @@ public final class ConfigManager {
         return List.copyOf(out);
     }
 
+    /**
+     * 解析路径列表，当前约定使用分号分隔多个目录。
+     */
     private static List<Path> parsePathList(String raw) {
         if (raw == null || raw.isBlank()) {
             return List.of();
         }
-        // 同时支持分号和冒号作为路径分隔符，提高跨平台兼容性。
+        // Windows 盘符本身包含冒号，因此仅使用分号作为分隔符最稳妥。
         return Arrays.stream(raw.split("[;]"))
                 .map(String::trim)
                 .filter(s -> !s.isBlank())
@@ -208,6 +233,9 @@ public final class ConfigManager {
                 .collect(Collectors.toList());
     }
 
+    /**
+     * 解析账号级重载命令列表。
+     */
     private static List<String> parseReloadCommands(String raw) {
         if (raw == null || raw.isBlank()) return List.of();
         // 使用 "||" 分隔多个重载命令。
@@ -217,6 +245,9 @@ public final class ConfigManager {
                 .toList();
     }
 
+    /**
+     * 解析 CIDR 白名单列表。
+     */
     private static List<CidrBlock> parseCidrList(String raw) {
         if (raw == null || raw.isBlank()) return List.of();
         return Arrays.stream(raw.split(","))
@@ -226,6 +257,30 @@ public final class ConfigManager {
                 .toList();
     }
 
+    /**
+     * 解析页面主题配置。
+     */
+    private static String parseUiTheme(String raw) {
+        String theme = raw == null ? "light" : raw.trim().toLowerCase();
+        if ("light".equals(theme) || "dark".equals(theme)) {
+            return theme;
+        }
+        throw new IllegalArgumentException("配置项 [web.ui.theme] 仅支持 light 或 dark: " + raw);
+    }
+
+    /**
+     * 校验日志页面自动刷新间隔。
+     */
+    private static int parseUiLogRefreshIntervalSeconds(int value) {
+        if (value == 1 || value == 5 || value == 10 || value == 30 || value == 60) {
+            return value;
+        }
+        throw new IllegalArgumentException("配置项 [web.ui.logRefreshIntervalSeconds] 仅支持 1/5/10/30/60 秒: " + value);
+    }
+
+    /**
+     * 读取字符串配置项。
+     */
     private static String getString(Properties p, String key, String def) {
         Objects.requireNonNull(p, "p 不能为空");
         Objects.requireNonNull(key, "key 不能为空");
@@ -234,6 +289,9 @@ public final class ConfigManager {
         return v;
     }
 
+    /**
+     * 读取布尔配置项，支持常见宽松表示。
+     */
     private static boolean getBoolean(Properties p, String key, boolean def) {
         String v = getString(p, key, Boolean.toString(def)).trim().toLowerCase();
         if ("true".equals(v) || "1".equals(v) || "yes".equals(v) || "y".equals(v) || "on".equals(v)) {
@@ -245,6 +303,9 @@ public final class ConfigManager {
         throw new IllegalArgumentException("配置项 [" + key + "] 的布尔值格式错误: " + v);
     }
 
+    /**
+     * 读取长整型配置项并进行区间校验。
+     */
     private static long getLong(Properties p, String key, long def, long min, long max) {
         String v = getString(p, key, Long.toString(def)).trim();
         try {

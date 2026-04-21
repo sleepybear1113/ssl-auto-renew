@@ -18,11 +18,11 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -75,6 +75,7 @@ public final class CertScanner {
         Map<String, Path> keysByBase = new HashMap<>();
         Map<String, Path> keysByNormalized = new HashMap<>();
         for (Path k : keyFiles) {
+            // 同时保留原始文件名前缀与归一化前缀，兼容 bundle/nginx 等后缀形式。
             String base = baseName(k);
             keysByBase.put(base, k);
             String norm = normalizeBase(base);
@@ -105,13 +106,35 @@ public final class CertScanner {
 
             try {
                 X509Certificate cert = readX509(certPath);
-                String domain = extractPrimaryDomain(cert).orElse(null);
+                String commonName = extractRfc2253Cn(cert.getSubjectX500Principal() == null
+                        ? ""
+                        : cert.getSubjectX500Principal().getName(X500Principal.RFC2253));
+                List<String> sanDomains = extractSubjectAlternativeDomains(cert);
+                String domain = commonName;
+                if (domain == null || domain.isBlank()) {
+                    domain = sanDomains.isEmpty() ? null : sanDomains.getFirst();
+                }
                 if (domain == null || domain.isBlank()) {
                     LOG.warning("无法从证书中提取域名: " + certPath);
                     continue;
                 }
+                Instant notBefore = cert.getNotBefore().toInstant();
                 Instant notAfter = cert.getNotAfter().toInstant();
-                CertLocalInfo info = new CertLocalInfo(domain, notAfter, certPath.toAbsolutePath().normalize(), keyPath.toAbsolutePath().normalize());
+                String subjectDn = cert.getSubjectX500Principal() == null ? "" : cert.getSubjectX500Principal().getName(X500Principal.RFC2253);
+                String issuerDn = cert.getIssuerX500Principal() == null ? "" : cert.getIssuerX500Principal().getName(X500Principal.RFC2253);
+                CertLocalInfo info = new CertLocalInfo(
+                        account.name(),
+                        certPath.getFileName().toString(),
+                        domain,
+                        commonName,
+                        sanDomains,
+                        subjectDn,
+                        issuerDn,
+                        notBefore,
+                        notAfter,
+                        certPath.toAbsolutePath().normalize(),
+                        keyPath.toAbsolutePath().normalize()
+                );
                 out.add(info);
                 LOG.info("已成功配对证书: 域名=" + domain + ", 到期时间=" + notAfter + ", 证书=" + certPath + ", 私钥=" + keyPath);
             } catch (CertificateException ce) {
@@ -124,6 +147,9 @@ public final class CertScanner {
         return out;
     }
 
+    /**
+     * 获取不带扩展名的文件基础名称。
+     */
     private static String baseName(Path p) {
         String name = p.getFileName().toString();
         int dot = name.lastIndexOf('.');
@@ -140,17 +166,24 @@ public final class CertScanner {
      */
     private static String normalizeBase(String base) {
         if (base == null || base.isEmpty()) return base;
-        int cut = base.length();
         int idxUnderscore = base.indexOf('_');
         int idxDash = base.indexOf('-');
-        if (idxUnderscore >= 0 && idxUnderscore < cut) cut = idxUnderscore;
-        if (idxDash >= 0 && idxDash < cut) cut = idxDash;
+        int cut = base.length();
+        if (idxUnderscore >= 0) {
+            cut = idxUnderscore;
+        }
+        if (idxDash >= 0) {
+            cut = Math.min(cut, idxDash);
+        }
         if (cut == 0 || cut == base.length()) {
             return base;
         }
         return base.substring(0, cut);
     }
 
+    /**
+     * 从证书文件中读取 X.509 证书对象。
+     */
     private static X509Certificate readX509(Path certPath) throws IOException, CertificateException {
         CertificateFactory cf = CertificateFactory.getInstance("X.509");
         try (InputStream in = new BufferedInputStream(Files.newInputStream(certPath))) {
@@ -158,19 +191,14 @@ public final class CertScanner {
         }
     }
 
-    private static Optional<String> extractPrimaryDomain(X509Certificate cert) {
-        // Prefer CN from subject DN.
-        X500Principal subject = cert.getSubjectX500Principal();
-        String dn = subject == null ? "" : subject.getName(X500Principal.RFC2253);
-        String cn = extractRfc2253Cn(dn);
-        if (cn != null && !cn.isBlank()) {
-            return Optional.of(cn);
-        }
-
-        // Otherwise pick first dNSName from SAN.
+    /**
+     * 提取证书 SAN 列表中的 DNS 域名。
+     */
+    private static List<String> extractSubjectAlternativeDomains(X509Certificate cert) {
+        LinkedHashSet<String> out = new LinkedHashSet<>();
         try {
             Collection<List<?>> san = cert.getSubjectAlternativeNames();
-            if (san == null) return Optional.empty();
+            if (san == null) return List.of();
             for (List<?> item : san) {
                 if (item == null || item.size() < 2) continue;
                 Object type = item.get(0);
@@ -178,18 +206,24 @@ public final class CertScanner {
                 if (!(type instanceof Integer)) continue;
                 int t = (Integer) type;
                 if (t == 2 && value instanceof String) { // 2 == dNSName
-                    return Optional.of((String) value);
+                    String domain = ((String) value).trim();
+                    if (!domain.isEmpty()) {
+                        out.add(domain);
+                    }
                 }
             }
         } catch (Exception ignored) {
         }
-        return Optional.empty();
+        return List.copyOf(out);
     }
 
+    /**
+     * 从 RFC2253 主题字符串中提取 CN。
+     */
     private static String extractRfc2253Cn(String rfc2253Dn) {
         // Very small extractor: look for "CN=" segment, stop at unescaped comma.
         if (rfc2253Dn == null || rfc2253Dn.isBlank()) return null;
-        int idx = indexOfIgnoreCase(rfc2253Dn, "CN=");
+        int idx = rfc2253Dn.toLowerCase(Locale.ROOT).indexOf("cn=");
         if (idx < 0) return null;
         int start = idx + 3;
         StringBuilder sb = new StringBuilder();
@@ -210,12 +244,6 @@ public final class CertScanner {
         }
         String cn = sb.toString().trim();
         return cn.isEmpty() ? null : cn;
-    }
-
-    private static int indexOfIgnoreCase(String s, String needle) {
-        String a = s.toLowerCase(Locale.ROOT);
-        String b = needle.toLowerCase(Locale.ROOT);
-        return a.indexOf(b);
     }
 }
 

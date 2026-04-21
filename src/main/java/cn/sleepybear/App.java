@@ -8,6 +8,11 @@ package cn.sleepybear;
  * 仍在使用 {@code App} 的现有脚本或 IDE 配置。
  */
 public class App {
+    /**
+     * 兼容旧启动类名称的委托入口。
+     *
+     * @param args 启动参数
+     */
     public static void main(String[] args) {
         Main.main(args);
     }

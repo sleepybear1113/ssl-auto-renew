@@ -10,6 +10,8 @@ import cn.sleepybear.config.AccountConfig;
 public interface CloudClient {
     /**
      * 获取此客户端关联的账号配置。
+     *
+     * @return 客户端绑定的账号配置
      */
     AccountConfig account();
 }

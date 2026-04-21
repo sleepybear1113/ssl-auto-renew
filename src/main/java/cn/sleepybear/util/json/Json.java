@@ -23,6 +23,12 @@ public final class Json {
     private Json() {
     }
 
+    /**
+     * 解析任意 JSON 值。
+     *
+     * @param json JSON 文本
+     * @return 解析后的 Java 对象
+     */
     public static Object parse(String json) {
         if (json == null) {
             throw new JsonParseException("JSON input is null", 0);
@@ -36,6 +42,12 @@ public final class Json {
         return v;
     }
 
+    /**
+     * 解析 JSON 对象。
+     *
+     * @param json JSON 文本
+     * @return 对象映射
+     */
     @SuppressWarnings("unchecked")
     public static Map<String, Object> parseObject(String json) {
         Object v = parse(json);
@@ -45,12 +57,21 @@ public final class Json {
         return (Map<String, Object>) m;
     }
 
+    /**
+     * 将 Java 值序列化为 JSON 文本。
+     *
+     * @param value 待序列化对象
+     * @return JSON 字符串
+     */
     public static String stringify(Object value) {
         var sb = new StringBuilder(256);
         writeJson(sb, value);
         return sb.toString();
     }
 
+    /**
+     * 递归写出 JSON 内容。
+     */
     private static void writeJson(StringBuilder sb, Object v) {
         switch (v) {
             case null -> {
@@ -83,7 +104,7 @@ public final class Json {
                 return;
             }
             case Boolean b -> {
-                sb.append(b ? "true" : "false");
+                sb.append(b);
                 return;
             }
             case BigDecimal bd -> {
@@ -126,6 +147,9 @@ public final class Json {
         throw new IllegalArgumentException("Unsupported JSON value type: " + v.getClass().getName());
     }
 
+    /**
+     * 轻量级 JSON 解析器。
+     */
     private static final class Parser {
         private final String s;
         private final int n;
@@ -137,10 +161,16 @@ public final class Json {
             this.pos = 0;
         }
 
+        /**
+         * @return 当前是否已读取到文本末尾
+         */
         private boolean eof() {
             return pos >= n;
         }
 
+        /**
+         * 跳过空白字符。
+         */
         private void skipWs() {
             while (!eof()) {
                 char c = s.charAt(pos);
@@ -152,6 +182,9 @@ public final class Json {
             }
         }
 
+        /**
+         * 解析单个 JSON 值。
+         */
         private Object parseValue() {
             skipWs();
             if (eof()) {
@@ -174,6 +207,9 @@ public final class Json {
             };
         }
 
+        /**
+         * 解析 JSON 字面量。
+         */
         private Object parseLiteral(String lit, Object v) {
             if (pos + lit.length() > n) {
                 throw new JsonParseException("Unexpected end of input", pos);
@@ -185,6 +221,9 @@ public final class Json {
             return v;
         }
 
+        /**
+         * 解析 JSON 对象。
+         */
         private Map<String, Object> parseObject() {
             expect('{');
             skipWs();
@@ -210,6 +249,9 @@ public final class Json {
             }
         }
 
+        /**
+         * 解析 JSON 数组。
+         */
         private List<Object> parseArray() {
             expect('[');
             skipWs();
@@ -228,6 +270,9 @@ public final class Json {
             }
         }
 
+        /**
+         * 解析 JSON 字符串。
+         */
         private String parseString() {
             expect('"');
             var sb = new StringBuilder();
@@ -268,6 +313,9 @@ public final class Json {
             throw new JsonParseException("Unterminated string", pos);
         }
 
+        /**
+         * 解析 JSON 数字。
+         */
         private BigDecimal parseNumber() {
             int start = pos;
             if (peek() == '-') pos++;
@@ -301,15 +349,24 @@ public final class Json {
             }
         }
 
+        /**
+         * 判断字符是否为十进制数字。
+         */
         private boolean isDigit(char c) {
             return c >= '0' && c <= '9';
         }
 
+        /**
+         * 查看当前位置字符但不移动游标。
+         */
         private char peek() {
             if (eof()) return '\0';
             return s.charAt(pos);
         }
 
+        /**
+         * 若当前位置匹配指定字符则消费之。
+         */
         private boolean tryConsume(char c) {
             if (!eof() && s.charAt(pos) == c) {
                 pos++;
@@ -318,6 +375,9 @@ public final class Json {
             return false;
         }
 
+        /**
+         * 断言当前位置为指定字符。
+         */
         private void expect(char c) {
             if (eof()) {
                 throw new JsonParseException("Expected '" + c + "' but reached end of input", pos);
@@ -329,6 +389,9 @@ public final class Json {
             pos++;
         }
 
+        /**
+         * 解析 4 位十六进制 Unicode 转义。
+         */
         private int parseHex4(int at) {
             int code = 0;
             for (int i = 0; i < 4; i++) {

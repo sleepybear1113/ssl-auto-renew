@@ -23,6 +23,7 @@ public final class CloudClientFactory {
         Objects.requireNonNull(account, "account 不能为空");
         CloudProviderType type = account.provider();
         if (type == CloudProviderType.TENCENT) {
+            // 当前仅实现腾讯云，后续扩展其他厂商时按此分派即可。
             return new TencentTc3Client(account);
         }
         throw new IllegalArgumentException("暂不支持的云服务商: " + type);

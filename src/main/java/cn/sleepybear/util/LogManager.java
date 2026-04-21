@@ -70,6 +70,11 @@ public final class LogManager {
         ROOT.setLevel(Level.INFO);
     }
 
+    /**
+     * 返回当前正在写入的日志文件。
+     *
+     * @return 当前日志文件路径
+     */
     public static Path currentLogFile() {
         return currentLogFile;
     }
@@ -112,6 +117,14 @@ public final class LogManager {
         return tailLines(f, maxLines);
     }
 
+    /**
+     * 读取文件尾部若干行内容。
+     *
+     * @param file     日志文件
+     * @param maxLines 最大行数
+     * @return 尾部文本内容
+     * @throws IOException 读取失败时抛出
+     */
     public static String tailLines(Path file, int maxLines) throws IOException {
         if (maxLines <= 0) return "";
         if (!Files.isReadable(file)) return "";
@@ -148,6 +161,9 @@ public final class LogManager {
         return String.join("\n", lines);
     }
 
+    /**
+     * 原地反转字节数组，供逆向读取日志时恢复文本顺序。
+     */
     private static void reverseBytes(byte[] bytes) {
         int i = 0, j = bytes.length - 1;
         while (i < j) {
@@ -209,6 +225,9 @@ public final class LogManager {
             return sb.toString();
         }
 
+        /**
+         * 将异常及其 cause 链格式化为多行堆栈文本。
+         */
         private String stackTrace(Throwable t) {
             StringBuilder sb = new StringBuilder(512);
             sb.append(t).append('\n');

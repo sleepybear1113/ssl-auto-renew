@@ -4,6 +4,7 @@ import cn.sleepybear.cert.CertInstaller;
 import cn.sleepybear.cert.CommandExecutor;
 import cn.sleepybear.config.AccountConfig;
 import cn.sleepybear.config.AppConfig;
+import cn.sleepybear.config.CertificateToggleStore;
 import cn.sleepybear.scanner.CertLocalInfo;
 import cn.sleepybear.scanner.CertScanner;
 import cn.sleepybear.tencent.DnsPodService;
@@ -51,9 +52,17 @@ public final class TencentRenewWorkflow {
     private static final Logger LOG = Logger.getLogger(TencentRenewWorkflow.class.getName());
 
     private final AppConfig appConfig;
+    private final CertificateToggleStore toggleStore;
 
-    public TencentRenewWorkflow(AppConfig appConfig) {
+    /**
+     * 创建腾讯云证书续期工作流。
+     *
+     * @param appConfig   应用配置
+     * @param toggleStore 证书续期开关存储
+     */
+    public TencentRenewWorkflow(AppConfig appConfig, CertificateToggleStore toggleStore) {
         this.appConfig = Objects.requireNonNull(appConfig, "appConfig 不能为空");
+        this.toggleStore = Objects.requireNonNull(toggleStore, "toggleStore 不能为空");
     }
 
     /**
@@ -85,6 +94,7 @@ public final class TencentRenewWorkflow {
 
         LOG.info("账号 [" + account.name() + "] 扫描完成，共找到 " + locals.size() + " 个证书项");
 
+        // 每个账号只创建一组腾讯云 API 客户端，避免在单次扫描中重复初始化 HTTP 资源。
         TencentTc3Client tc3 = new TencentTc3Client(account);
         SslService ssl = new SslService(tc3);
         DnsPodService dnsPod = new DnsPodService(tc3);
@@ -117,6 +127,11 @@ public final class TencentRenewWorkflow {
             DnsPodService dnsPod,
             CertInstaller installer
     ) throws Exception {
+        if (!toggleStore.isEnabled(account.name(), local.certPath())) {
+            LOG.info("证书已关闭自动续期，跳过: 账号=" + account.name() + ", 域名=" + local.primaryDomain() + ", 路径=" + local.certPath());
+            return;
+        }
+
         int threshold = appConfig.renewThresholdDays();
         long daysLeft = ChronoUnit.DAYS.between(Instant.now(), local.notAfter());
         if (daysLeft > threshold) {
@@ -174,6 +189,9 @@ public final class TencentRenewWorkflow {
         downloadAndInstall(ssl, certId, local, installer, account);
     }
 
+    /**
+     * 下载腾讯云证书并安装到本地目标路径。
+     */
     private void downloadAndInstall(
             SslService ssl,
             String certId,
@@ -233,6 +251,9 @@ public final class TencentRenewWorkflow {
         }
     }
 
+    /**
+     * 根据腾讯云返回的验证信息创建或复用 DNS TXT 记录。
+     */
     private void ensureDnsTxtRecord(AccountConfig account, SslService ssl, DnsPodService dnsPod, String certId)
             throws IOException, InterruptedException {
         String dnspodDomain = account.tencent().dnspodDomain();
@@ -273,6 +294,9 @@ public final class TencentRenewWorkflow {
         LOG.info("DNS TXT 记录创建成功");
     }
 
+    /**
+     * 判断目标 TXT 记录是否已经存在且值完全匹配。
+     */
     private boolean existsTxtWithValue(DnsPodService dnsPod, String domain, String sub, String expectedValue)
             throws IOException, InterruptedException {
         Map<String, Object> resp = extractResponse(dnsPod.describeRecordList(domain, sub, "TXT", 0, 3000));
@@ -287,6 +311,9 @@ public final class TencentRenewWorkflow {
         return false;
     }
 
+    /**
+     * 删除已有的同名 TXT 记录，为新的 DNS 验证记录让位。
+     */
     private void deleteExistingTxt(DnsPodService dnsPod, String domain, String sub) throws IOException, InterruptedException {
         Map<String, Object> resp = extractResponse(dnsPod.describeRecordList(domain, sub, "TXT", 0, 3000));
         Object list = resp.get("RecordList");
@@ -301,6 +328,9 @@ public final class TencentRenewWorkflow {
         }
     }
 
+    /**
+     * 轮询证书签发状态，直到全部域名验证通过或超时。
+     */
     private void waitUntilIssued(SslService ssl, String certId, Duration maxWait, Duration interval)
             throws IOException, InterruptedException {
         long deadline = System.currentTimeMillis() + maxWait.toMillis();
@@ -330,6 +360,9 @@ public final class TencentRenewWorkflow {
         throw new IOException("等待证书签发超时: 证书ID=" + certId);
     }
 
+    /**
+     * 下载腾讯云返回的 base64 编码 ZIP 包并写入临时文件。
+     */
     private Path downloadZipToTemp(SslService ssl, String certId) throws IOException, InterruptedException {
         Map<String, Object> resp = extractResponse(ssl.downloadCertificate(certId));
         String content = extractString(resp, "Content");
@@ -343,6 +376,9 @@ public final class TencentRenewWorkflow {
         return out;
     }
 
+    /**
+     * 从 ZIP 包中提取 Nginx 证书和私钥文件。
+     */
     private ExtractedPair extractNginxPair(Path zipFile) throws IOException {
         Path dir = zipFile.getParent().resolve("unzipped");
         Files.createDirectories(dir);
@@ -361,7 +397,7 @@ public final class TencentRenewWorkflow {
             }
         }
 
-        // 优先选择 Nginx 文件夹下的文件
+        // 优先选择 Nginx 文件夹下的文件，避免误选 Apache 或 IIS 版本。
         Path cert = findFirst(extracted, p -> p.toString().toLowerCase().contains("nginx") && p.toString().toLowerCase().endsWith(".crt"));
         Path key = findFirst(extracted, p -> p.toString().toLowerCase().contains("nginx") && p.toString().toLowerCase().endsWith(".key"));
         if (cert == null || key == null) {
@@ -377,6 +413,9 @@ public final class TencentRenewWorkflow {
         boolean test(Path p);
     }
 
+    /**
+     * 在路径列表中查找首个满足条件的文件。
+     */
     private Path findFirst(List<Path> paths, PathPredicate pred) {
         for (Path p : paths) {
             if (pred.test(p)) return p;
@@ -397,6 +436,9 @@ public final class TencentRenewWorkflow {
         }
     }
 
+    /**
+     * 执行单条服务重载命令。
+     */
     private void runReload(String cmd) {
         try {
             LOG.info("执行命令: " + cmd);
@@ -412,6 +454,9 @@ public final class TencentRenewWorkflow {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * 提取腾讯云响应中的 {@code Response} 节点。
+     */
     private static Map<String, Object> extractResponse(Map<String, Object> root) {
         Object r = root.get("Response");
         if (r instanceof Map) return (Map<String, Object>) r;
@@ -419,16 +464,25 @@ public final class TencentRenewWorkflow {
     }
 
     @SuppressWarnings("unchecked")
+    /**
+     * 将对象安全转换为映射。
+     */
     private static Map<String, Object> asMap(Object o) {
         if (o instanceof Map) return (Map<String, Object>) o;
         return null;
     }
 
+    /**
+     * 从映射中读取字符串值。
+     */
     private static String extractString(Map<String, Object> m, String key) {
         Object v = m.get(key);
         return v == null ? null : String.valueOf(v);
     }
 
+    /**
+     * 从映射中读取整型值，失败时返回默认值。
+     */
     private static int extractInt(Map<String, Object> m, String key, int def) {
         Object v = m.get(key);
         if (v instanceof Number) return ((Number) v).intValue();
@@ -441,6 +495,9 @@ public final class TencentRenewWorkflow {
         return def;
     }
 
+    /**
+     * 解压得到的证书与私钥文件对。
+     */
     private record ExtractedPair(Path certFile, Path keyFile) {
     }
 }

@@ -19,6 +19,11 @@ public final class CertInstaller {
 
     private final Path backupDir;
 
+    /**
+     * 创建证书安装器。
+     *
+     * @param backupDir 证书备份目录
+     */
     public CertInstaller(Path backupDir) {
         this.backupDir = Objects.requireNonNull(backupDir, "backupDir 不能为空").toAbsolutePath().normalize();
     }
@@ -51,6 +56,11 @@ public final class CertInstaller {
         LOG.info("文件替换完成。");
     }
 
+    /**
+     * 若目标文件已存在，则先备份旧版本。
+     *
+     * @param target 目标文件
+     */
     private void backupIfExists(Path target) {
         try {
             if (!Files.exists(target) || !Files.isRegularFile(target)) {
@@ -65,10 +75,18 @@ public final class CertInstaller {
         }
     }
 
+    /**
+     * 使用临时文件替换目标文件，优先采用原子移动。
+     *
+     * @param source 源文件
+     * @param target 目标文件
+     * @throws IOException 替换失败时抛出
+     */
     private void atomicReplace(Path source, Path target) throws IOException {
         Path absTarget = target.toAbsolutePath().normalize();
         Files.createDirectories(absTarget.getParent());
 
+        // 先写入同目录临时文件，确保后续移动操作尽量在同一文件系统内完成。
         Path tmp = absTarget.resolveSibling(absTarget.getFileName().toString() + ".tmp");
         Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
         try {

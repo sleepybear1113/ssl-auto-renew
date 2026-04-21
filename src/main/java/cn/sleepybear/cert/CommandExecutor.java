@@ -36,6 +36,7 @@ public final class CommandExecutor {
             return new Result(0, "", "");
         }
 
+        // 根据当前操作系统选择默认 shell，保持命令字符串语义与用户习惯一致。
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         List<String> argv = new ArrayList<>();
         if (windows) {
@@ -67,7 +68,17 @@ public final class CommandExecutor {
         return new Result(p.exitValue(), stdout, stderr);
     }
 
+    /**
+     * 进程执行结果。
+     *
+     * @param exitCode 退出码
+     * @param stdout   标准输出
+     * @param stderr   标准错误
+     */
     public record Result(int exitCode, String stdout, String stderr) {
+        /**
+         * 创建执行结果，并确保输出字段非空。
+         */
         public Result(int exitCode, String stdout, String stderr) {
             this.exitCode = exitCode;
             this.stdout = stdout == null ? "" : stdout;

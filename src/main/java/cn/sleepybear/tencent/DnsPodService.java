@@ -18,12 +18,24 @@ public final class DnsPodService {
 
     private final TencentTc3Client client;
 
+    /**
+     * 创建 DNSPod 服务客户端。
+     *
+     * @param client 通用 TC3 客户端
+     */
     public DnsPodService(TencentTc3Client client) {
         this.client = Objects.requireNonNull(client, "client 不能为空");
     }
 
     /**
      * 查询记录列表。
+     *
+     * @param domain     主域名
+     * @param subdomain  子域名
+     * @param recordType 记录类型
+     * @param offset     偏移量
+     * @param limit      返回条数上限
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> describeRecordList(String domain, String subdomain, String recordType, int offset, int limit)
             throws IOException, InterruptedException {
@@ -38,6 +50,14 @@ public final class DnsPodService {
 
     /**
      * 创建 DNS 记录。
+     *
+     * @param domain     主域名
+     * @param subDomain  子域名
+     * @param recordType 记录类型
+     * @param recordLine 线路类型
+     * @param value      记录值
+     * @param ttl        TTL
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> createRecord(String domain, String subDomain, String recordType, String recordLine, String value, int ttl)
             throws IOException, InterruptedException {
@@ -53,6 +73,10 @@ public final class DnsPodService {
 
     /**
      * 删除 DNS 记录。
+     *
+     * @param domain   主域名
+     * @param recordId 记录 ID
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> deleteRecord(String domain, int recordId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DeleteRecord", VERSION, TencentTc3Client.obj(

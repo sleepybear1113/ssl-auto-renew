@@ -1,6 +1,7 @@
 package cn.sleepybear;
 
 import cn.sleepybear.config.ConfigManager;
+import cn.sleepybear.config.CertificateToggleStore;
 import cn.sleepybear.util.LogManager;
 import cn.sleepybear.web.WebServer;
 import cn.sleepybear.workflow.TencentRenewWorkflow;
@@ -8,9 +9,6 @@ import cn.sleepybear.workflow.TencentRenewWorkflow;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -26,45 +24,56 @@ import java.util.logging.Logger;
 public final class Main {
     private static final Logger LOG = Logger.getLogger(Main.class.getName());
 
+    /**
+     * 启动应用程序并初始化配置、日志、管理后台与定时扫描线程。
+     *
+     * @param args 启动参数，首个参数可指定配置文件路径
+     */
     public static void main(String[] args) {
         try {
             Path configPath = resolveConfigPath(args);
             cn.sleepybear.config.AppConfig config = ConfigManager.load(configPath);
+            CertificateToggleStore toggleStore = new CertificateToggleStore(configPath);
 
             LogManager.configure(config.logsDir(), config.logRetentionDays());
 
             LOG.info("已从以下路径加载配置: " + configPath.toAbsolutePath());
 
             if (config.webConfig().enabled()) {
-                WebServer web = new WebServer(config, configPath);
+                WebServer web = new WebServer(config, configPath, toggleStore);
                 web.start();
                 LOG.info("Web 管理后台已启动: http://" + config.webConfig().bindAddress() + ":" + config.webConfig().port());
             } else {
                 LOG.info("Web 管理后台未启用。");
             }
 
-            // 定期执行任务。
-            ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(1);
             Duration scanInterval = Duration.ofSeconds(config.scanIntervalSeconds());
 
             LOG.info("已启动定期扫描任务，扫描间隔: " + scanInterval.toSeconds() + " 秒");
 
-            scheduler.scheduleWithFixedDelay(
-                    () -> {
+            Thread schedulerThread = Thread.ofPlatform().name("ssl-auto-renew-scheduler").start(() -> {
+                // 启动后先短暂等待，避免与初始化阶段的文件与网络操作竞争资源。
+                sleepSilently(Duration.ofSeconds(5));
+                while (!Thread.currentThread().isInterrupted()) {
+                    try {
                         LOG.info("开始执行定期扫描任务...");
-                        Executors.newVirtualThreadPerTaskExecutor().submit(() -> {
+                        // 每次扫描都放入独立虚拟线程，避免阻塞平台调度线程。
+                        Thread.startVirtualThread(() -> {
                             try {
-                                runOnce(config);
+                                runOnce(config, toggleStore);
                                 LOG.info("定期扫描任务执行完毕。");
                             } catch (Exception e) {
                                 LOG.log(Level.SEVERE, "定期任务执行失败", e);
                             }
                         });
-                    },
-                    5,
-                    scanInterval.toSeconds(),
-                    TimeUnit.SECONDS
-            );
+                    } catch (Exception e) {
+                        LOG.log(Level.SEVERE, "定时调度线程异常", e);
+                    }
+                    sleepSilently(scanInterval);
+                }
+            });
+
+            Runtime.getRuntime().addShutdownHook(new Thread(schedulerThread::interrupt, "ssl-auto-renew-shutdown"));
 
             // 保持主线程存活。
             Thread.currentThread().join();
@@ -78,6 +87,12 @@ public final class Main {
         }
     }
 
+    /**
+     * 解析配置文件路径。
+     *
+     * @param args 启动参数
+     * @return 规范化后的配置文件绝对路径
+     */
     private static Path resolveConfigPath(String[] args) {
         Objects.requireNonNull(args, "args 不能为空");
         if (args.length >= 1 && args[0] != null && !args[0].isBlank()) {
@@ -86,18 +101,37 @@ public final class Main {
         return Path.of("ssl-config.properties").toAbsolutePath().normalize();
     }
 
-    private static void runOnce(cn.sleepybear.config.AppConfig config) {
+    /**
+     * 对所有账号执行一次扫描与续期流程。
+     *
+     * @param config      应用配置
+     * @param toggleStore 证书续期开关存储
+     */
+    private static void runOnce(cn.sleepybear.config.AppConfig config, CertificateToggleStore toggleStore) {
         if (config.accounts().isEmpty()) {
             LOG.warning("未配置任何账号，跳过扫描。");
             return;
         }
-        TencentRenewWorkflow wf = new TencentRenewWorkflow(config);
+        TencentRenewWorkflow wf = new TencentRenewWorkflow(config, toggleStore);
         for (cn.sleepybear.config.AccountConfig account : config.accounts()) {
             try {
                 wf.runOnce(account);
             } catch (Exception e) {
                 LOG.log(Level.WARNING, "账号 [" + account.name() + "] 扫描失败", e);
             }
+        }
+    }
+
+    /**
+     * 在不中断外层流程的前提下休眠指定时长。
+     *
+     * @param duration 休眠时长
+     */
+    private static void sleepSilently(Duration duration) {
+        try {
+            Thread.sleep(duration);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 }

@@ -1,352 +1,153 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
 <head>
     <meta charset="UTF-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title>SSL 自动续期监控</title>
-    <style>
-        body {
-            font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
-            background: #0b1220;
-            color: #e5e7eb;
-            margin: 0;
-        }
-
-        .container {
-            max-width: 1100px;
-            margin: 0 auto;
-            padding: 24px;
-        }
-
-        header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 12px;
-            flex-wrap: wrap;
-        }
-
-        h1 {
-            font-size: 20px;
-            margin: 0;
-        }
-
-        .badge {
-            padding: 4px 10px;
-            border-radius: 999px;
-            font-size: 12px;
-            border: 1px solid rgba(255, 255, 255, 0.15);
-        }
-
-        .badge.ok {
-            background: rgba(16, 185, 129, 0.15);
-            color: #a7f3d0;
-        }
-
-        .badge.warn {
-            background: rgba(245, 158, 11, 0.15);
-            color: #fde68a;
-        }
-
-        .panel {
-            margin-top: 16px;
-            background: rgba(255, 255, 255, 0.06);
-            border: 1px solid rgba(255, 255, 255, 0.10);
-            border-radius: 12px;
-            padding: 14px;
-        }
-
-        pre {
-            white-space: pre-wrap;
-            word-break: break-word;
-            margin: 0;
-            max-height: 360px;
-            overflow: auto;
-        }
-
-        .muted {
-            color: rgba(229, 231, 235, 0.7);
-            font-size: 12px;
-        }
-
-        button {
-            padding: 6px 14px;
-            border-radius: 999px;
-            border: none;
-            cursor: pointer;
-            font-size: 13px;
-        }
-
-        button.primary {
-            background: #4f46e5;
-            color: white;
-        }
-
-        button.primary:disabled {
-            opacity: 0.6;
-            cursor: default;
-        }
-
-        button.secondary {
-            background: #374151;
-            color: white;
-        }
-
-        button.danger {
-            background: #991b1b;
-            color: white;
-        }
-
-        .row {
-            display: flex;
-            flex-direction: column;
-            gap: 16px;
-        }
-
-        .row-grid {
-            display: grid;
-            grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr);
-            gap: 16px;
-            align-items: flex-start;
-        }
-
-        .status-line {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            gap: 8px;
-            margin-top: 10px;
-        }
-
-        .status-text {
-            font-size: 11px;
-            color: rgba(209, 213, 219, 0.8);
-        }
-
-        .status-text.error {
-            color: #fecaca;
-        }
-
-        .status-text.success {
-            color: #bbf7d0;
-        }
-
-        /* Config editor styles */
-        #config-source-editor {
-            width: 100%;
-            height: 600px;
-            background: rgba(15, 23, 42, 0.8);
-            color: #e5e7eb;
-            border: 1px solid rgba(148, 163, 184, 0.3);
-            border-radius: 8px;
-            padding: 12px;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-size: 13px;
-            line-height: 1.5;
-            resize: vertical;
-            box-sizing: border-box;
-            outline: none;
-        }
-
-        #config-source-editor:focus {
-            border-color: #4f46e5;
-        }
-
-        #log-container {
-            height: 600px;
-            background: rgba(15, 23, 42, 0.9);
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.3);
-            padding: 0;
-            display: flex;
-            flex-direction: column;
-        }
-
-        #log-header {
-            padding: 8px 12px;
-            background: rgba(255, 255, 255, 0.05);
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        #log-body {
-            flex: 1;
-            padding: 12px;
-            overflow-y: auto;
-            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-            font-size: 12px;
-            white-space: pre-wrap;
-            word-break: break-all;
-            color: #d1d5db;
-        }
-
-        .log-select {
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.2);
-            color: #e5e7eb;
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 12px;
-            outline: none;
-        }
-
-        .actions {
-            display: flex;
-            gap: 8px;
-        }
-
-        /* Tabs */
-        .tabs {
-            display: flex;
-            gap: 4px;
-            margin-bottom: 12px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-        }
-
-        .tab {
-            padding: 8px 16px;
-            cursor: pointer;
-            border-radius: 8px 8px 0 0;
-            font-size: 14px;
-            color: rgba(229, 231, 235, 0.6);
-        }
-
-        .tab.active {
-            background: rgba(255, 255, 255, 0.1);
-            color: #e5e7eb;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-bottom: none;
-        }
-
-        .tab-content {
-            display: none;
-        }
-
-        .tab-content.active {
-            display: block;
-        }
-
-        /* Form styles */
-        .form-group {
-            margin-bottom: 12px;
-        }
-
-        .form-group label {
-            display: block;
-            font-size: 13px;
-            margin-bottom: 4px;
-            color: #94a3b8;
-        }
-
-        .form-group input, .form-group select {
-            width: 100%;
-            background: rgba(255, 255, 255, 0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            color: #e5e7eb;
-            padding: 8px;
-            border-radius: 4px;
-            box-sizing: border-box;
-            font-size: 13px;
-        }
-
-        .form-hint {
-            font-size: 11px;
-            color: rgba(148, 163, 184, 0.8);
-            margin-top: 2px;
-        }
-
-        .account-item {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.08);
-            border-radius: 8px;
-            padding: 12px;
-            margin-bottom: 12px;
-        }
-
-        .account-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-            padding-bottom: 8px;
-        }
-
-        .account-title {
-            font-weight: bold;
-            font-size: 14px;
-        }
-
-        .grid-2 {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-    </style>
+    <link rel="stylesheet" href="css.css"/>
 </head>
 <body>
 <div class="container">
+    <!-- 顶部区域：展示页面标题、主题切换与服务健康状态。 -->
     <header>
-        <h1>SSL 自动续期监控</h1>
-        <div id="health" class="badge warn">连接中...</div>
+        <div class="header-title">
+            <h1>SSL 自动续期监控</h1>
+            <div class="muted">支持浅色 / 深色主题、本地证书详情、证书续期开关和登录审计日志</div>
+        </div>
+        <div class="header-actions">
+            <label class="control-chip">
+                <span>主题</span>
+                <select class="theme-select" aria-label="切换页面主题" onchange="changeTheme(this.value)">
+                    <option value="light">浅色</option>
+                    <option value="dark">深色</option>
+                </select>
+            </label>
+            <div id="health" class="badge warn">连接中...</div>
+        </div>
     </header>
 
     <div class="row">
         <div class="panel">
+            <!-- 主导航：在可视化配置、源码配置、日志与证书视图之间切换。 -->
             <div class="tabs">
                 <div id="tab-visual" class="tab active" onclick="switchTab('visual')">可视化编辑</div>
                 <div id="tab-source" class="tab" onclick="switchTab('source')">源码编辑</div>
                 <div id="tab-logs" class="tab" onclick="switchTab('logs')">运行日志</div>
+                <div id="tab-certificates" class="tab" onclick="switchTab('certificates')">本地证书</div>
+                <div id="tab-login-audit" class="tab" onclick="switchTab('login-audit')">登录日志</div>
             </div>
 
+            <!-- 可视化配置区：按服务器、证书、账号三个分组编辑配置。 -->
             <div id="content-visual" class="tab-content active">
-                <div id="visual-container" style="max-height: 600px; overflow-y: auto; padding-right: 4px;">
-                    <!-- Visual form will be injected here -->
-                    <div class="muted" style="padding: 20px; text-align: center;">加载中...</div>
+                <div class="visual-section-tabs">
+                    <div class="visual-section-tab active" data-section="server"
+                         onclick="switchVisualSection('server')">服务器配置
+                    </div>
+                    <div class="visual-section-tab" data-section="certificate"
+                         onclick="switchVisualSection('certificate')">证书配置
+                    </div>
+                    <div class="visual-section-tab" data-section="account" onclick="switchVisualSection('account')">
+                        账号配置
+                    </div>
                 </div>
-                <div class="actions" style="margin-top: 12px; display: flex; justify-content: space-between;">
-                    <button class="secondary" onclick="addAccount()">+ 新增账户</button>
-                    <button class="primary" onclick="saveConfigFromVisual()">保存所有修改</button>
+                <div class="toolbar">
+                    <div id="visual-section-toolbar" class="toolbar" style="width: 100%; margin-bottom: 0;"></div>
+                </div>
+                <div id="visual-container" style="max-height: 640px; overflow-y: auto; padding-right: 6px;">
+                    <div class="empty-state">加载中...</div>
                 </div>
             </div>
 
+            <!-- 源码配置区：直接编辑原始 properties 文本。 -->
             <div id="content-source" class="tab-content">
                 <textarea id="config-source-editor" spellcheck="false" placeholder="正在加载配置文件..."></textarea>
-                <div class="actions" style="margin-top: 12px;">
-                    <button class="primary" onclick="saveConfigFromSource()">保存配置文件</button>
-                    <span id="config-status" class="status-text"></span>
+                <div class="toolbar" style="margin-top: 12px; margin-bottom: 0;">
+                    <div class="toolbar-group">
+                        <span class="muted">适合直接编辑 properties 源码；保存后大部分配置需重启生效。</span>
+                    </div>
+                    <div class="toolbar-group">
+                        <span id="config-status" class="status-text"></span>
+                        <button class="primary" onclick="saveConfigFromSource()">保存配置文件</button>
+                    </div>
                 </div>
             </div>
 
+            <!-- 运行日志区：查看普通运行日志文件与尾部内容。 -->
             <div id="content-logs" class="tab-content">
                 <div id="log-container">
-                    <div id="log-header">
-                        <span class="muted">日志文件:</span>
-                        <select id="log-file-select" class="log-select" onchange="loadLogFile(this.value)">
+                    <div class="log-header">
+                        <span class="muted">日志文件</span>
+                        <select id="log-file-select" aria-label="选择日志文件" onchange="loadLogFile(this.value, true)"
+                                style="min-width: 220px; max-width: 360px;">
                             <option value="">加载中...</option>
                         </select>
-                        <button class="secondary" style="padding: 2px 10px;" onclick="refreshLogs()">刷新</button>
+                        <span class="muted">刷新间隔</span>
+                        <select class="refresh-interval-select" aria-label="选择日志刷新间隔"
+                                onchange="changeRefreshInterval(this.value)" style="width: 120px;">
+                            <option value="1">1 秒</option>
+                            <option value="5">5 秒</option>
+                            <option value="10">10 秒</option>
+                            <option value="30">30 秒</option>
+                            <option value="60">60 秒</option>
+                        </select>
+                        <button class="secondary" onclick="refreshLogs(true)">立即刷新</button>
                     </div>
                     <div id="log-body">加载中...</div>
                 </div>
             </div>
+
+            <!-- 本地证书区：查看扫描结果并切换证书级自动续期开关。 -->
+            <div id="content-certificates" class="tab-content">
+                <div class="toolbar">
+                    <div class="toolbar-group muted">
+                        页面会显示本地扫描到的证书名称、域名、有效期、路径、颁发者，以及每个证书的续期开关。
+                    </div>
+                    <div class="toolbar-group">
+                        <button class="secondary" onclick="refreshCertificates(true)">刷新证书状态</button>
+                    </div>
+                </div>
+                <div id="cert-details-container">
+                    <div class="empty-state">加载中...</div>
+                </div>
+            </div>
+
+            <!-- 登录审计区：查看管理后台认证相关审计日志。 -->
+            <div id="content-login-audit" class="tab-content">
+                <div id="login-audit-container">
+                    <div class="log-header">
+                        <span class="muted">登录审计日志（长期保存）</span>
+                        <span class="muted">刷新间隔</span>
+                        <select class="refresh-interval-select" aria-label="选择登录日志刷新间隔"
+                                onchange="changeRefreshInterval(this.value)" style="width: 120px;">
+                            <option value="1">1 秒</option>
+                            <option value="5">5 秒</option>
+                            <option value="10">10 秒</option>
+                            <option value="30">30 秒</option>
+                            <option value="60">60 秒</option>
+                        </select>
+                        <button class="secondary" onclick="refreshLoginAudit(true)">立即刷新</button>
+                    </div>
+                    <div id="login-audit-body">加载中...</div>
+                </div>
+            </div>
         </div>
 
+        <!-- 侧边概览区域：展示证书摘要统计与页面使用提示。 -->
         <div class="row-grid">
             <div class="panel">
-                <div class="muted" style="margin-bottom: 8px;">本地证书扫描状态</div>
+                <div class="panel-title">本地证书扫描状态</div>
                 <div id="certs-container">
-                    <div class="muted" style="padding: 20px; text-align: center;">加载中...</div>
+                    <div class="empty-state">加载中...</div>
                 </div>
             </div>
 
             <div class="panel">
-                <div class="muted" style="margin-bottom: 8px;">系统信息</div>
-                <div class="status-text">
-                    建议每 24 小时检查一次日志确认续期成功。<br/>
-                    配置文件修改后，程序需要重启生效。
+                <div class="panel-title">系统信息</div>
+                <div class="summary-note">
+                    - 页面主题默认值来自 <code>web.ui.theme</code><br/>
+                    - 日志刷新默认值来自 <code>web.ui.logRefreshIntervalSeconds</code><br/>
+                    - 配置文件保存后，大部分配置需重启生效；证书续期开关会立即生效<br/>
+                    - 登录审计日志保存在 <code>logs/login-audit.log</code>
                 </div>
                 <div class="status-line">
                     <span class="status-text" id="status-msg">就绪</span>

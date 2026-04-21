@@ -39,6 +39,11 @@ public final class TencentTc3Client implements CloudClient {
     private final int sleepMs;
     private final int maxRetries;
 
+    /**
+     * 创建腾讯云 TC3 客户端。
+     *
+     * @param account 账号配置
+     */
     public TencentTc3Client(AccountConfig account) {
         this.account = Objects.requireNonNull(account, "account 不能为空");
         this.http = HttpClient.newBuilder()
@@ -51,11 +56,26 @@ public final class TencentTc3Client implements CloudClient {
         this.maxRetries = Math.max(0, account.tencent().apiMaxRetries());
     }
 
+    /**
+     * 返回当前客户端绑定的账号配置。
+     */
     @Override
     public AccountConfig account() {
         return account;
     }
 
+    /**
+     * 发送 JSON 格式的腾讯云 TC3 请求。
+     *
+     * @param service 服务名
+     * @param host    请求主机名
+     * @param action  API 动作名
+     * @param version API 版本
+     * @param payload JSON 载荷
+     * @return 解析后的响应对象
+     * @throws IOException          网络或反序列化失败时抛出
+     * @throws InterruptedException 线程中断时抛出
+     */
     @SuppressWarnings("unchecked")
     public Map<String, Object> requestJson(String service, String host, String action, String version, Map<String, Object> payload)
             throws IOException, InterruptedException {
@@ -73,6 +93,7 @@ public final class TencentTc3Client implements CloudClient {
         String date = DATE_UTC.format(Instant.ofEpochSecond(ts));
         String region = account.tencent().region();
 
+        // 构造 TC3 签名规范中要求的 canonical request 与 string to sign。
         String canonicalUri = "/";
         String canonicalQueryString = "";
         String canonicalHeaders = "content-type:application/json; charset=utf-8\n" +
@@ -122,6 +143,7 @@ public final class TencentTc3Client implements CloudClient {
                 LOG.info("正在进行第 " + attempt + " 次重试 (API=" + action + ")...");
             }
             if (sleepMs > 0) {
+                // 简单限速，降低突发调用触发限流的概率。
                 Thread.sleep(sleepMs);
             }
             try {
@@ -170,6 +192,9 @@ public final class TencentTc3Client implements CloudClient {
         throw Objects.requireNonNullElseGet(lastIo, () -> new IOException("请求腾讯云 API 失败: " + action));
     }
 
+    /**
+     * 快速构造键值对对象映射。
+     */
     public static Map<String, Object> obj(Object... kv) {
         if (kv == null || kv.length == 0) return Map.of();
         if (kv.length % 2 != 0) throw new IllegalArgumentException("kv length must be even");
@@ -183,6 +208,9 @@ public final class TencentTc3Client implements CloudClient {
         return m;
     }
 
+    /**
+     * 计算字符串的 SHA-256 十六进制摘要。
+     */
     private static String sha256Hex(String s) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -193,10 +221,16 @@ public final class TencentTc3Client implements CloudClient {
         }
     }
 
+    /**
+     * 计算 HMAC-SHA256 摘要。
+     */
     private static byte[] hmacSha256(byte[] key, String msg) {
         return hmacSha256(key, msg.getBytes(StandardCharsets.UTF_8));
     }
 
+    /**
+     * 计算二进制消息的 HMAC-SHA256 摘要。
+     */
     private static byte[] hmacSha256(byte[] key, byte[] msg) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

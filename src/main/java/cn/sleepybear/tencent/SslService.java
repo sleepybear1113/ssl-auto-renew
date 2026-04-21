@@ -19,12 +19,23 @@ public final class SslService {
 
     private final TencentTc3Client client;
 
+    /**
+     * 创建 SSL 服务客户端。
+     *
+     * @param client 通用 TC3 客户端
+     */
     public SslService(TencentTc3Client client) {
         this.client = Objects.requireNonNull(client, "client 不能为空");
     }
 
     /**
      * 查询证书列表。
+     *
+     * @param searchKey  搜索关键字
+     * @param statusList 证书状态列表
+     * @param offset     偏移量
+     * @param limit      返回条数上限
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> describeCertificates(String searchKey, List<Integer> statusList, int offset, int limit)
             throws IOException, InterruptedException {
@@ -38,6 +49,9 @@ public final class SslService {
 
     /**
      * 获取单个证书详情。
+     *
+     * @param certificateId 证书 ID
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> describeCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DescribeCertificate", VERSION, TencentTc3Client.obj(
@@ -47,6 +61,11 @@ public final class SslService {
 
     /**
      * 申请免费 DV 证书。
+     *
+     * @param domainName       域名
+     * @param dvAuthMethod     域名验证方式
+     * @param oldCertificateId 老证书 ID，可选
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> applyCertificate(String domainName, String dvAuthMethod, String oldCertificateId)
             throws IOException, InterruptedException {
@@ -64,6 +83,9 @@ public final class SslService {
 
     /**
      * 提交证书验证。
+     *
+     * @param certificateId 证书 ID
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> completeCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "CompleteCertificate", VERSION, TencentTc3Client.obj(
@@ -73,6 +95,9 @@ public final class SslService {
 
     /**
      * 检查域名验证结果。
+     *
+     * @param certificateId 证书 ID
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> checkDomainVerification(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "CheckCertificateDomainVerification", VERSION, TencentTc3Client.obj(
@@ -82,6 +107,9 @@ public final class SslService {
 
     /**
      * 下载证书。
+     *
+     * @param certificateId 证书 ID
+     * @return 腾讯云原始响应对象
      */
     public Map<String, Object> downloadCertificate(String certificateId) throws IOException, InterruptedException {
         return client.requestJson(SERVICE, HOST, "DownloadCertificate", VERSION, TencentTc3Client.obj(

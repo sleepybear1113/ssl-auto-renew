@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * CIDR block matcher for IPv4/IPv6.
+ * IPv4/IPv6 CIDR 网段匹配器。
  */
 public final class CidrBlock {
     private final InetAddress network;
@@ -21,6 +21,12 @@ public final class CidrBlock {
         this.maskedNetwork = mask(network.getAddress(), prefixBits);
     }
 
+    /**
+     * 解析 CIDR 字符串。
+     *
+     * @param cidr CIDR 表达式
+     * @return 解析后的网段对象
+     */
     public static CidrBlock parse(String cidr) {
         if (cidr == null || cidr.isBlank()) {
             throw new IllegalArgumentException("CIDR is blank");
@@ -45,6 +51,12 @@ public final class CidrBlock {
         }
     }
 
+    /**
+     * 判断给定地址是否属于当前网段。
+     *
+     * @param address 待检查的地址
+     * @return 命中网段时返回 {@code true}
+     */
     public boolean contains(InetAddress address) {
         if (address == null) return false;
         if ((network instanceof Inet4Address) != (address instanceof Inet4Address)) return false;
@@ -53,6 +65,9 @@ public final class CidrBlock {
         return Arrays.equals(maskedNetwork, masked);
     }
 
+    /**
+     * 根据前缀位数对地址进行掩码处理。
+     */
     private static byte[] mask(byte[] addr, int prefixBits) {
         byte[] out = Arrays.copyOf(addr, addr.length);
         int fullBytes = prefixBits / 8;
