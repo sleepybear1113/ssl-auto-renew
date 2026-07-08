@@ -31,6 +31,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -92,7 +96,12 @@ public final class TencentRenewWorkflow {
             return;
         }
 
-        LOG.info("账号 [" + account.name() + "] 扫描完成，共找到 " + locals.size() + " 个证书项");
+        List<CertLocalInfo> certItems = locals.stream()
+                .sorted(Comparator.comparing(CertLocalInfo::primaryDomain, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(local -> local.certPath().toString(), String.CASE_INSENSITIVE_ORDER))
+                .toList();
+
+        LOG.info("账号 [" + account.name() + "] 扫描完成，共找到 " + certItems.size() + " 个证书项");
 
         // 每个账号只创建一组腾讯云 API 客户端，避免在单次扫描中重复初始化 HTTP 资源。
         TencentTc3Client tc3 = new TencentTc3Client(account);
@@ -100,12 +109,27 @@ public final class TencentRenewWorkflow {
         DnsPodService dnsPod = new DnsPodService(tc3);
         CertInstaller installer = new CertInstaller(appConfig.backupDir());
 
-        for (CertLocalInfo local : locals) {
-            try {
-                handleOne(account, local, ssl, dnsPod, installer);
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "域名 [" + local.primaryDomain() + "] 的自动续期流程失败", e);
+        boolean installedAny = false;
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<Boolean>> futures = new ArrayList<>(certItems.size());
+            for (CertLocalInfo local : certItems) {
+                futures.add(executor.submit(() -> {
+                    try {
+                        return handleOne(account, local, ssl, dnsPod, installer);
+                    } catch (Exception e) {
+                        LOG.log(Level.WARNING, "域名 [" + local.primaryDomain() + "] 的自动续期流程失败", e);
+                        return false;
+                    }
+                }));
             }
+            installedAny = waitForCompletion(account.name(), futures);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待账号 [" + account.name() + "] 的并行续期任务完成时被中断", e);
+        }
+
+        if (installedAny) {
+            reload(account);
         }
         LOG.info("账号 [" + account.name() + "] 处理完成");
     }
@@ -120,7 +144,7 @@ public final class TencentRenewWorkflow {
      * @param installer 证书安装器
      * @throws Exception 处理过程中的异常
      */
-    private void handleOne(
+    private boolean handleOne(
             AccountConfig account,
             CertLocalInfo local,
             SslService ssl,
@@ -129,14 +153,14 @@ public final class TencentRenewWorkflow {
     ) throws Exception {
         if (!toggleStore.isEnabled(account.name(), local.certPath())) {
             LOG.info("证书已关闭自动续期，跳过: 账号=" + account.name() + ", 域名=" + local.primaryDomain() + ", 路径=" + local.certPath());
-            return;
+            return false;
         }
 
         int threshold = appConfig.renewThresholdDays();
         long daysLeft = ChronoUnit.DAYS.between(Instant.now(), local.notAfter());
         if (daysLeft > threshold) {
             LOG.info("域名 [" + local.primaryDomain() + "] 有效期充足 (" + daysLeft + "天 > " + threshold + "天)，无需更新");
-            return;
+            return false;
         }
 
         String domain = local.primaryDomain();
@@ -151,8 +175,8 @@ public final class TencentRenewWorkflow {
             long remoteDaysLeft = ChronoUnit.DAYS.between(Instant.now(), endTime);
             if (remoteDaysLeft > threshold) {
                 LOG.info("腾讯云上已存在有效的证书: certId=" + oldCertId + " (剩余 " + remoteDaysLeft + "天 > 阈值 " + threshold + "天)，跳过申请，直接下载安装。");
-                downloadAndInstall(ssl, oldCertId, local, installer, account);
-                return;
+                downloadAndInstall(ssl, oldCertId, local, installer);
+                return true;
             }
         }
 
@@ -186,7 +210,8 @@ public final class TencentRenewWorkflow {
         waitUntilIssued(ssl, certId, Duration.ofMinutes(10), Duration.ofSeconds(30));
         LOG.info("证书签发成功: 证书ID=" + certId);
 
-        downloadAndInstall(ssl, certId, local, installer, account);
+        downloadAndInstall(ssl, certId, local, installer);
+        return true;
     }
 
     /**
@@ -196,8 +221,7 @@ public final class TencentRenewWorkflow {
             SslService ssl,
             String certId,
             CertLocalInfo local,
-            CertInstaller installer,
-            AccountConfig account
+            CertInstaller installer
     ) throws Exception {
         LOG.info("正在下载证书压缩包: certId=" + certId);
         Path zip = downloadZipToTemp(ssl, certId);
@@ -210,8 +234,21 @@ public final class TencentRenewWorkflow {
         LOG.info("正在安装证书: " + local.certPath() + "，私钥: " + local.keyPath());
         installer.install(pair.certFile, pair.keyFile, local.certPath(), local.keyPath());
         LOG.info("证书安装成功");
+    }
 
-        reload(account);
+    /**
+     * 等待账号下所有并行证书任务完成，并汇总是否有证书被更新。
+     */
+    private boolean waitForCompletion(String accountName, List<Future<Boolean>> futures) throws InterruptedException {
+        boolean installedAny = false;
+        for (Future<Boolean> future : futures) {
+            try {
+                installedAny |= future.get();
+            } catch (ExecutionException e) {
+                LOG.log(Level.WARNING, "账号 [" + accountName + "] 的并行续期任务异常结束", e.getCause());
+            }
+        }
+        return installedAny;
     }
 
     /**
@@ -501,4 +538,3 @@ public final class TencentRenewWorkflow {
     private record ExtractedPair(Path certFile, Path keyFile) {
     }
 }
-

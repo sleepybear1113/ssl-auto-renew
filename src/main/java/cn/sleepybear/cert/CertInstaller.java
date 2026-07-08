@@ -7,6 +7,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -67,7 +68,8 @@ public final class CertInstaller {
                 return;
             }
             String stamp = TS.format(java.time.ZonedDateTime.ofInstant(Instant.now(), java.time.ZoneId.systemDefault()));
-            Path dest = backupDir.resolve(target.getFileName().toString() + "." + stamp + ".bak");
+            String uniqueSuffix = UUID.randomUUID().toString();
+            Path dest = backupDir.resolve(target.getFileName().toString() + "." + stamp + "." + uniqueSuffix + ".bak");
             LOG.info("正在备份旧文件: " + target + " -> " + dest);
             Files.copy(target, dest, StandardCopyOption.COPY_ATTRIBUTES);
         } catch (Exception e) {
@@ -87,7 +89,7 @@ public final class CertInstaller {
         Files.createDirectories(absTarget.getParent());
 
         // 先写入同目录临时文件，确保后续移动操作尽量在同一文件系统内完成。
-        Path tmp = absTarget.resolveSibling(absTarget.getFileName().toString() + ".tmp");
+        Path tmp = absTarget.resolveSibling(absTarget.getFileName().toString() + "." + UUID.randomUUID() + ".tmp");
         Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
         try {
             Files.move(tmp, absTarget, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
@@ -97,4 +99,3 @@ public final class CertInstaller {
         }
     }
 }
-

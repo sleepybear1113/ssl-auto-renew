@@ -8,7 +8,14 @@ import cn.sleepybear.workflow.TencentRenewWorkflow;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -23,6 +30,7 @@ import java.util.logging.Logger;
  */
 public final class Main {
     private static final Logger LOG = Logger.getLogger(Main.class.getName());
+    private static final AtomicBoolean SCAN_RUNNING = new AtomicBoolean();
 
     /**
      * 启动应用程序并初始化配置、日志、管理后台与定时扫描线程。
@@ -60,7 +68,7 @@ public final class Main {
                         // 每次扫描都放入独立虚拟线程，避免阻塞平台调度线程。
                         Thread.startVirtualThread(() -> {
                             try {
-                                runOnce(config, toggleStore);
+                                runScheduledScan(config, toggleStore);
                                 LOG.info("定期扫描任务执行完毕。");
                             } catch (Exception e) {
                                 LOG.log(Level.SEVERE, "定期任务执行失败", e);
@@ -102,6 +110,24 @@ public final class Main {
     }
 
     /**
+     * 以互斥方式触发一轮扫描，避免上一轮尚未结束时新一轮重复进入。
+     *
+     * @param config      应用配置
+     * @param toggleStore 证书续期开关存储
+     */
+    private static void runScheduledScan(cn.sleepybear.config.AppConfig config, CertificateToggleStore toggleStore) {
+        if (!SCAN_RUNNING.compareAndSet(false, true)) {
+            LOG.warning("上一轮扫描尚未完成，跳过本轮调度。");
+            return;
+        }
+        try {
+            runOnce(config, toggleStore);
+        } finally {
+            SCAN_RUNNING.set(false);
+        }
+    }
+
+    /**
      * 对所有账号执行一次扫描与续期流程。
      *
      * @param config      应用配置
@@ -113,11 +139,36 @@ public final class Main {
             return;
         }
         TencentRenewWorkflow wf = new TencentRenewWorkflow(config, toggleStore);
-        for (cn.sleepybear.config.AccountConfig account : config.accounts()) {
+        try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            List<Future<?>> futures = new ArrayList<>(config.accounts().size());
+            for (cn.sleepybear.config.AccountConfig account : config.accounts()) {
+                futures.add(executor.submit(() -> {
+                    try {
+                        wf.runOnce(account);
+                    } catch (Exception e) {
+                        LOG.log(Level.WARNING, "账号 [" + account.name() + "] 扫描失败", e);
+                    }
+                }));
+            }
+            waitForCompletion(futures);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("等待并行账号扫描完成时被中断", e);
+        }
+    }
+
+    /**
+     * 等待一批并行任务全部结束。
+     *
+     * @param futures 并行任务句柄
+     * @throws InterruptedException 当前线程被中断时抛出
+     */
+    private static void waitForCompletion(List<? extends Future<?>> futures) throws InterruptedException {
+        for (Future<?> future : futures) {
             try {
-                wf.runOnce(account);
-            } catch (Exception e) {
-                LOG.log(Level.WARNING, "账号 [" + account.name() + "] 扫描失败", e);
+                future.get();
+            } catch (ExecutionException e) {
+                LOG.log(Level.WARNING, "并行扫描任务异常结束", e.getCause());
             }
         }
     }
